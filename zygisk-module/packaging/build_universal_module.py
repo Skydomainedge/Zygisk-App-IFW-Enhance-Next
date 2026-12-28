@@ -1,21 +1,23 @@
 #!/usr/bin/env python3
-"""Build the unified single-package Universal SDK 32-36 Fat Module ZIP (`dist/IFW-Enhance-Universal-SDK32-36-v0.8.zip`).
+"""Build the unified single-package Universal SDK 32-36 Fat Module ZIP inside `zygisk-module/`.
 
-Self-contained, repo-relative packager:
+Self-contained, module-scoped packager:
 - Optionally builds Boot Guard (arm64-v8a + x86_64) and Zygisk loader (arm64-v8a + x86_64) via `--build-all`.
-- Packages unified single-zip module with Boot Guard + dual-ABI Zygisk loaders + hardened classes.dex.
-- Produces deterministic ZIP, `dist/manifest.json`, and `dist/SHA256SUMS`, and verifies zip integrity.
+- Supports `--version-label` (e.g. `v0.8.0` or `nightly-20261228-abc1234`) and `--version-code`.
+- Produces deterministic ZIP, `manifest.json`, `build-receipt.json`, and `SHA256SUMS`, and verifies zip integrity.
 """
 import argparse
 import hashlib
 import json
 import pathlib
+import re
 import subprocess
 import sys
 import zipfile
 
-REPO = pathlib.Path(__file__).resolve().parent.parent
-DIST = REPO / "dist"
+MOD_ROOT = pathlib.Path(__file__).resolve().parent.parent
+REPO_ROOT = MOD_ROOT.parent
+DEFAULT_DIST = MOD_ROOT / "dist"
 
 
 def sha256_bytes(b: bytes) -> str:
@@ -24,6 +26,15 @@ def sha256_bytes(b: bytes) -> str:
 
 def sha256_file(p: pathlib.Path) -> str:
     return sha256_bytes(p.read_bytes())
+
+
+def git_head() -> str:
+    try:
+        return subprocess.check_output(
+            ["git", "-C", str(REPO_ROOT), "rev-parse", "HEAD"], text=True, stderr=subprocess.DEVNULL
+        ).strip()
+    except Exception:
+        return "UNKNOWN"
 
 
 def write_deterministic_zip(dst: pathlib.Path, entries: list[tuple[str, bytes, int]]):
@@ -93,7 +104,9 @@ non_safe() {{ grep -q '"state":"READ_ONLY_PRODUCTION_BLOCKED"' "$F.out"; }}
     return script.encode("utf-8")
 
 
-def build_customize_sh(arm64_so_sha: str, x86_64_so_sha: str, arm64_guard_sha: str, x86_64_guard_sha: str, dex_sha: str) -> bytes:
+def build_customize_sh(
+    arm64_so_sha: str, x86_64_so_sha: str, arm64_guard_sha: str, x86_64_guard_sha: str, dex_sha: str, ver_label: str
+) -> bytes:
     script = f"""#!/system/bin/sh
 [ "$(id -u)" = "0" ] || abort "ROOT_REQUIRED"
 [ -n "$MODPATH" ] && [ ! -L "$MODPATH" ] || abort "INVALID_MODPATH"
@@ -180,7 +193,7 @@ set_perm "$MODPATH/uninstall.sh" 0 0 0700
 set_perm "$MODPATH/zygisk/$TARGET_ABI.so" 0 0 0755
 set_perm "$MODPATH/bin/guard-$TARGET_ABI" 0 0 0700
 
-ui_print "- Installed unified IFW Enhance v0.8 ($TARGET_ABI, SDK 32-36 + Boot Guard). Reboot required."
+ui_print "- Installed unified IFW Enhance {ver_label} ($TARGET_ABI, SDK 32-36 + Boot Guard). Reboot required."
 """
     return script.encode("utf-8")
 
@@ -196,30 +209,39 @@ def build_uninstall_sh() -> bytes:
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--build-all", action="store_true", help="Compile Boot Guard + Zygisk loaders for arm64-v8a & x86_64 first")
-    ap.add_argument("--out-dir", type=pathlib.Path, default=DIST)
+    ap.add_argument("--out-dir", type=pathlib.Path, default=DEFAULT_DIST)
+    ap.add_argument("--version-label", default="v0.8", help="Release/nightly label (e.g. v0.8.0 or nightly-20261228-abc1234)")
+    ap.add_argument("--version-code", type=int, default=8, help="Numeric module.prop versionCode")
     args = ap.parse_args()
 
-    if args.build_all:
-        subprocess.run([sys.executable, str(REPO / "boot-guard/build_c.py"), "--abi", "arm64-v8a"], check=True)
-        subprocess.run([sys.executable, str(REPO / "boot-guard/build_c.py"), "--abi", "x86_64"], check=True)
-        subprocess.run([sys.executable, str(REPO / "production-adapter/rebuild-loader.py"), "--abi", "arm64-v8a"], check=True)
-        subprocess.run([sys.executable, str(REPO / "production-adapter/verify-loader.py"), "--abi", "arm64-v8a"], check=True)
-        subprocess.run([sys.executable, str(REPO / "production-adapter/rebuild-loader.py"), "--abi", "x86_64"], check=True)
-        subprocess.run([sys.executable, str(REPO / "production-adapter/verify-loader.py"), "--abi", "x86_64"], check=True)
+    safe_label = re.sub(r"[^0-9A-Za-z._-]", "-", args.version_label.strip())
+    assert safe_label, "version-label must not be empty"
 
-    arm64_meta = json.loads((REPO / "production-adapter/LATEST-LOADER-BUILD.json").read_text(encoding="utf-8"))
-    x86_meta = json.loads((REPO / "production-adapter/LATEST-LOADER-X86_64_GUEST_TEST-BUILD.json").read_text(encoding="utf-8"))
-    arm64_mod = REPO / "production-adapter/build" / arm64_meta["run_id"] / "module"
-    x86_mod = REPO / "production-adapter/build" / x86_meta["run_id"] / "module"
+    if args.build_all:
+        subprocess.run([sys.executable, str(MOD_ROOT / "boot-guard/build_c.py"), "--abi", "arm64-v8a"], check=True)
+        subprocess.run([sys.executable, str(MOD_ROOT / "boot-guard/build_c.py"), "--abi", "x86_64"], check=True)
+        subprocess.run([sys.executable, str(MOD_ROOT / "loader/rebuild-loader.py"), "--abi", "arm64-v8a"], check=True)
+        subprocess.run([sys.executable, str(MOD_ROOT / "loader/verify-loader.py"), "--abi", "arm64-v8a"], check=True)
+        subprocess.run([sys.executable, str(MOD_ROOT / "loader/rebuild-loader.py"), "--abi", "x86_64"], check=True)
+        subprocess.run([sys.executable, str(MOD_ROOT / "loader/verify-loader.py"), "--abi", "x86_64"], check=True)
+
+    arm64_meta = json.loads((MOD_ROOT / "loader/LATEST-LOADER-BUILD.json").read_text(encoding="utf-8"))
+    x86_meta = json.loads((MOD_ROOT / "loader/LATEST-LOADER-X86_64_GUEST_TEST-BUILD.json").read_text(encoding="utf-8"))
+    arm64_mod = MOD_ROOT / "loader/build" / arm64_meta["run_id"] / "module"
+    x86_mod = MOD_ROOT / "loader/build" / x86_meta["run_id"] / "module"
 
     arm64_so = (arm64_mod / "zygisk/arm64-v8a.so").read_bytes()
     x86_64_so = (x86_mod / "zygisk/x86_64.so").read_bytes()
     classes_dex = (arm64_mod / "classes.dex").read_bytes()
     assert classes_dex == (x86_mod / "classes.dex").read_bytes(), "DEX mismatch between ABI builds"
-    module_prop = (arm64_mod / "module.prop").read_bytes()
 
-    arm64_guard = (REPO / "boot-guard/c-evidence/guard-android").read_bytes()
-    x86_64_guard = (REPO / "boot-guard/c-evidence-x86_64/guard-android-x86_64").read_bytes()
+    prop_txt = (arm64_mod / "module.prop").read_text(encoding="utf-8").replace("\r\n", "\n")
+    prop_txt = re.sub(r"^version=.*$", f"version={safe_label}", prop_txt, flags=re.M)
+    prop_txt = re.sub(r"^versionCode=.*$", f"versionCode={args.version_code}", prop_txt, flags=re.M)
+    module_prop = prop_txt.encode("utf-8")
+
+    arm64_guard = (MOD_ROOT / "boot-guard/c-evidence/guard-android").read_bytes()
+    x86_64_guard = (MOD_ROOT / "boot-guard/c-evidence-x86_64/guard-android-x86_64").read_bytes()
 
     arm64_so_sha = sha256_bytes(arm64_so)
     x86_64_so_sha = sha256_bytes(x86_64_so)
@@ -227,19 +249,19 @@ def main():
     x86_64_guard_sha = sha256_bytes(x86_64_guard)
     dex_sha = sha256_bytes(classes_dex)
 
-    bc_dir = REPO / "boot-chain/module"
+    bc_dir = MOD_ROOT / "boot-chain/module"
     common_sh = build_common_sh(arm64_guard_sha, x86_64_guard_sha)
     post_fs_data_sh = (bc_dir / "post-fs-data.sh").read_bytes().replace(b"\r\n", b"\n")
     service_sh = (bc_dir / "service.sh").read_bytes().replace(b"\r\n", b"\n")
     assert b"awk " not in service_sh, "service.sh must remain zero-awk POSIX sh"
     uninstall_sh = build_uninstall_sh()
-    customize_sh = build_customize_sh(arm64_so_sha, x86_64_so_sha, arm64_guard_sha, x86_64_guard_sha, dex_sha)
+    customize_sh = build_customize_sh(arm64_so_sha, x86_64_so_sha, arm64_guard_sha, x86_64_guard_sha, dex_sha, safe_label)
 
     out_dir = args.out_dir.resolve()
     out_dir.mkdir(parents=True, exist_ok=True)
-    fat_zip = out_dir / "IFW-Enhance-Universal-SDK32-36-v0.8.zip"
+    fat_zip = out_dir / f"IFW-Enhance-Universal-SDK32-36-{safe_label}.zip"
     entries = [
-        ("module.prop", module_prop.replace(b"\r\n", b"\n"), 0o100644),
+        ("module.prop", module_prop, 0o100644),
         ("classes.dex", classes_dex, 0o100644),
         ("skip_mount", b"", 0o100644),
         ("common.sh", common_sh, 0o100700),
@@ -260,8 +282,11 @@ def main():
             if n.endswith((".sh", ".prop")):
                 assert b"\r" not in z.read(n), f"CRLF detected in {n}"
 
-    manifest = {
+    receipt = {
         "schema": 1,
+        "git_head": git_head(),
+        "version_label": safe_label,
+        "version_code": args.version_code,
         "artifact": fat_zip.name,
         "bytes": fat_zip.stat().st_size,
         "sha256": sha256_file(fat_zip),
@@ -273,9 +298,12 @@ def main():
             "classes.dex": dex_sha,
         },
     }
-    (out_dir / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
-    (out_dir / "SHA256SUMS").write_text(f"{manifest['sha256']}  {fat_zip.name}\n", encoding="utf-8")
-    print(json.dumps(manifest, indent=2))
+    (out_dir / "build-receipt.json").write_text(json.dumps(receipt, indent=2) + "\n", encoding="utf-8")
+    (out_dir / "SHA256SUMS").write_text(
+        f"{receipt['sha256']}  {fat_zip.name}\n{sha256_file(out_dir / 'build-receipt.json')}  build-receipt.json\n",
+        encoding="utf-8",
+    )
+    print(json.dumps(receipt, indent=2))
 
 
 if __name__ == "__main__":

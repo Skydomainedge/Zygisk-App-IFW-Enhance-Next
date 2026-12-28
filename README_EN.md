@@ -10,7 +10,7 @@ A unified single-package **Zygisk Intent Firewall (IFW) enhancer** with integrat
 
 [简体中文](./README.md) · **English**
 
-[![CI](https://github.com/Skydomainedge/Zygisk-App-IFW-Enhance-Next/actions/workflows/ci.yml/badge.svg)](https://github.com/Skydomainedge/Zygisk-App-IFW-Enhance-Next/actions/workflows/ci.yml)
+[![CI Gate](https://github.com/Skydomainedge/Zygisk-App-IFW-Enhance-Next/actions/workflows/ci-gate.yml/badge.svg)](https://github.com/Skydomainedge/Zygisk-App-IFW-Enhance-Next/actions/workflows/ci-gate.yml)
 [![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](./LICENSE)
 [![Zygisk](https://img.shields.io/badge/Zygisk-API%20v2%20%C2%B7%20Single--ZIP-6366f1.svg)](#architecture)
 [![Android](https://img.shields.io/badge/Android-API%2032%E2%80%9336%20%2864--bit%29-3ddc84.svg)](#compatibility-status)
@@ -48,7 +48,7 @@ A unified single-package **Zygisk Intent Firewall (IFW) enhancer** with integrat
   - **Tightly Scoped Synchronous PMS Routing & Hygiene**: Intercepts `Binder.execTransact` strictly for dynamically resolved `IPackageManager$Stub` query transactions (`queryIntentActivities`, `queryIntentActivityOptions`, `queryIntentServices`, preserving both SDK 32 `int` and SDK 33–36 `long` flag overloads without `l2i` narrowing) under an explicit sync flags allowlist (`TF_ACCEPT_FDS | FLAG_COLLECT_NOTED_APP_OPS | TF_CLEAR_BUF`, rejecting `TF_ONE_WAY`). `root`, `shell`, and unrelated transactions pass straight through with **zero `kr328.magic` interface descriptor or local interface leakage**;
   - **16 KB Page-Size Ready**: All native binaries link with `-z max-page-size=16384 -z relro -z now -z noexecstack`, supporting both 4 KB and 16 KB kernels.
 - **Frozen Contracts & Clean-Room Foundation for Next-Gen Manager App**
-  - Ships pure open-source Java implementations under `manager-integration/` and `backup-migration/` alongside frozen `contracts/` specifications: 3-layer separated status protocol (Boot Guard / Module Variant / Live PMS Handshake), allowlisted root execution bridge, atomic IFW XML placement rules, and a 25-fixture strict JSON backup validator (`StrictBackup`).
+  - Ships pure open-source Java core layers inside the isolated `manager-app/` workspace (UI iteration deferred until the external UI modernization template repository is complete) alongside frozen `contracts/`: 3-layer separated status protocol (Boot Guard / Module Variant / Live PMS Handshake), allowlisted root execution bridge, atomic IFW XML placement rules, and a 25-fixture strict JSON backup validator (`StrictBackup`).
 
 ---
 
@@ -111,17 +111,14 @@ flowchart TB
 
 ### Code Layering & Responsibilities
 
-| Directory / Module | Language & Target | Responsibility |
+| Directory / Module | Workspace & Language | Responsibility |
 | --- | --- | --- |
-| `production-adapter/repaired-loader/` | C11 / C++17 (API 32, 16 KB aligned) | Zygisk hooks, dynamic ELF64 `art_backend.c`, authenticated `guard_gate.c` Companion, scoped `binder.c` PMS router, and host C unit tests |
-| `production-adapter/business-dex/` | Java 17 → DEX (`--min-api 32`) | `Main`, `Proxy`, `Firewall`, `ServiceManagerProxy`, `ServerProxy`, `BinderInterceptors`, and `ServerProxy` host contract tests |
-| `boot-guard/` | Pure C11 (API 26 PIE, 16 KB aligned) | Standalone Boot Guard v1 CLI (`init`/`begin`/`stable`/`current-status`/`reset`) and 39 anti-tamper/symlink/replay host fixtures |
-| `boot-chain/` | POSIX `sh` | Unified `common.sh`, `post-fs-data.sh`, zero-`awk` `service.sh`, and 16 lifecycle mock tests |
-| `hideapi/` | Java 17 (compile-only stubs) | Compile-only Android hidden API stubs (`IPackageManager`, `IntentFirewall`, `ActivityManagerInternal`, `LocalServices`, `ServiceManager`; never shipped in DEX) |
-| `manager-integration/` | Pure Java 17 | 3-layer separated status parser (`Protocol`), bounded non-proxy `su` runner (`RootClient`), write gate (`Safety`), IFW bridge (`IfwRulesBridge`), and 103 host tests |
-| `backup-migration/` | Pure Java 17 + Python | Strict JSON backup validator/parser (`StrictBackup`, preserving 437+ entries and unknown fields) with 25 host fixtures |
-| `contracts/` | JSON Schema + Markdown | Frozen contracts: Guard v1 Schema, Manager 3-Layer Status, Companion IPC, and IFW XML |
-| `packaging/` | Python 3 | Deterministic Fat Module packager (`build_universal_module.py`) generating unified ZIP, `SHA256SUMS`, and `manifest.json` |
+| [`zygisk-module/loader/`](./zygisk-module/README.md) | **Module** · C11 / C++17 & Java 17 → DEX | Zygisk hooks, dynamic ELF64 `art_backend.c`, authenticated `guard_gate.c` Companion, scoped `binder.c` PMS router, business `classes.dex`, and host tests |
+| `zygisk-module/boot-guard/` & `boot-chain/` | **Module** · Pure C11 & POSIX `sh` | Standalone Boot Guard v1 CLI (39 host fixtures) and zero-`awk` lifecycle scripts (16 mock tests) |
+| `zygisk-module/hideapi/` & `packaging/` | **Module** · Java 17 stubs & Python 3 | Compile-only Android hidden API stubs and deterministic single-package Fat Module builder (`build_universal_module.py`) |
+| [`manager-app/core-protocol/`](./manager-app/README.md) | **App** · Pure Java 17 | 3-layer separated status parser (`Protocol`), bounded `su` runner (`RootClient`), write gate (`Safety`), IFW bridge (`IfwRulesBridge`), and decoupled Guard v1 fixtures |
+| `manager-app/backup-migration/` | **App** · Pure Java 17 + Python | Strict JSON backup validator/parser (`StrictBackup`, preserving 437+ entries) with 25 host fixtures (UI slot reserved for upcoming UI template) |
+| `contracts/` · `docs/` · `tools/` | **Shared** · JSON Schema / Markdown / Python | Frozen cross-domain contracts, 1:1 mirrored bilingual docs, and `verify_docs.py` docs gate |
 
 ---
 
@@ -135,7 +132,7 @@ flowchart TB
 
 ### Single-Package Output
 
-Building with `packaging/build_universal_module.py --build-all` produces one unified flashable archive:
+Building with `zygisk-module/packaging/build_universal_module.py --build-all` (or downloading a `ci-build` Nightly / `main` Release) produces one unified flashable archive:
 
 | Archive | Supported Platforms | Notes |
 | --- | --- | --- |
@@ -189,24 +186,29 @@ See [Development, Build & Testing Guide](./docs/en/DEVELOPMENT.md) for full cros
 | Annotations (DEX build) | `androidx.annotation:annotation-jvm` |
 
 ```sh
-# 1. Bilingual docs parity & relative link verification
+# 1. Bilingual docs parity & relative link verification (Docs CI)
 python3 tools/verify_docs.py
 
-# 2. Full host CI test suite (Linux / WSL, no Android SDK/NDK required; sudo for root-ownership fixtures)
-sudo -E python3 boot-guard/build_c.py --host-only
-sudo -E python3 boot-chain/scripts/test_mock.py
-sudo -E python3 production-adapter/rebuild-loader.py --host-only
-python3 manager-integration/test-manager-protocol.py --host-only
-python3 backup-migration/build.py --host-only
-bash native/run-tests.sh
-python3 transport-redesign/run.py
+# 2. Zygisk Module domain host tests (Module CI, no Android SDK/NDK required)
+sudo -E python3 zygisk-module/boot-guard/build_c.py --host-only
+sudo -E python3 zygisk-module/boot-chain/scripts/test_mock.py
+sudo -E python3 zygisk-module/loader/rebuild-loader.py --host-only
+bash zygisk-module/native-policy/run-tests.sh
+python3 zygisk-module/transport-redesign/run.py
 
-# 3. Full dual-ABI cross-build & unified Fat Module ZIP (requires ANDROID_SDK_ROOT / ANDROID_NDK_HOME / ANDROID_ANNOTATION_JAR)
-sudo -E python3 packaging/build_universal_module.py --build-all
-# Output: dist/IFW-Enhance-Universal-SDK32-36-v0.8.zip + dist/SHA256SUMS + dist/manifest.json
+# 3. Manager App core domain host tests (App CI, fully isolated from module)
+python3 manager-app/core-protocol/test-manager-protocol.py --host-only
+python3 manager-app/backup-migration/build.py --host-only
+
+# 4. Full dual-ABI cross-build & unified Fat Module ZIP (requires ANDROID_SDK_ROOT / ANDROID_NDK_HOME / ANDROID_ANNOTATION_JAR)
+sudo -E python3 zygisk-module/packaging/build_universal_module.py --build-all
+# Output: zygisk-module/dist/IFW-Enhance-Universal-SDK32-36-v0.8.zip + SHA256SUMS + build-receipt.json
 ```
 
-Continuous integration runs automatically on every `master` push and PR via [`.github/workflows/ci.yml`](./.github/workflows/ci.yml).
+### Branch Governance & Isolated Workflows (`ci-build` Nightly vs `main` Stable)
+- **Domain-Isolated CI**: [`module-ci.yml`](./.github/workflows/module-ci.yml) (`zygisk-module/`), [`app-ci.yml`](./.github/workflows/app-ci.yml) (`manager-app/`), and [`docs-ci.yml`](./.github/workflows/docs-ci.yml) (`docs/`) run independently and are dispatched by [`ci-gate.yml`](./.github/workflows/ci-gate.yml) based on changed paths into a single required status check (**`CI Gate`**).
+- **`ci-build` (Nightly Integration Channel)**: Pushing any short-lived branch (`feat/**`, `fix/**`, `chore/**`, `dev/**`, `ci/**`, `docs/**`) triggers [`ci-build-automerge.yml`](./.github/workflows/ci-build-automerge.yml) to open a PR targeting `ci-build` and automatically squash-merge + delete the branch once `CI Gate` passes; [`release-nightly.yml`](./.github/workflows/release-nightly.yml) builds the dual-ABI Fat Module and updates the rolling `nightly` Pre-release.
+- **`main` (Protected Stable Release Branch)**: **Auto-merge is strictly prohibited** (enforced by both GitHub Ruleset and workflow assertions). Maintainers manually review and merge `ci-build → main`, then cut a manual `v*.*.*` tag (or dispatch on `main`) to trigger [`release-main.yml`](./.github/workflows/release-main.yml) for Draft-First stable releases.
 
 ---
 

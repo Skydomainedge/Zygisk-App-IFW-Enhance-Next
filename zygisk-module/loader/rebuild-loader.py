@@ -67,7 +67,7 @@ def main():
         return p.stdout
 
     try:
-        head, head_src = tc.read_repo_head(D.parent)
+        head, head_src = tc.read_repo_head(D.parent.parent)
         r["repo_head"] = head
         r["repo_head_source"] = head_src
 

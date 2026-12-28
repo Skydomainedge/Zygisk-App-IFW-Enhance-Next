@@ -11,7 +11,7 @@ import sys
 import tempfile
 
 D = pathlib.Path(__file__).resolve().parent
-sys.path.insert(0, str(D.parent / "production-adapter"))
+sys.path.insert(0, str(D.parent / "loader"))
 import toolchain as tc
 
 

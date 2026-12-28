@@ -6,11 +6,20 @@
 
 ## [Unreleased]
 
+### Monorepo Workspace Isolation & CI/CD Branch Governance
+- **严格隔离模块域与客户端域目录与工作流**：
+  - 系统侧组件统一收拢至 [`zygisk-module/`](./zygisk-module/README.md)（`boot-guard`、`boot-chain`、`hideapi`、`loader`、`native-policy`、`transport-redesign`、`packaging`）；
+  - 管理客户端核心层独立收拢至 [`manager-app/`](./manager-app/README.md)（`core-protocol` + 解耦协议夹具、`backup-migration`），暂缓 UI 迭代以等待独立 UI 现代化模板仓库完工；
+  - 将原单一 `ci.yml` 拆分为互不混杂的 [`module-ci.yml`](./.github/workflows/module-ci.yml)、[`app-ci.yml`](./.github/workflows/app-ci.yml)、[`docs-ci.yml`](./.github/workflows/docs-ci.yml)，并由 [`ci-gate.yml`](./.github/workflows/ci-gate.yml) 按变更路径按需触发并聚合为统一必选状态 **`CI Gate`**。
+- **双轨发布与分支保护策略（`ci-build` Nightly vs `main` Stable）**：
+  - 默认分支迁移为 `main`（受保护，**严禁自动合并**），配套 [`release-main.yml`](./.github/workflows/release-main.yml) 仅在 `main` 上通过人工 `v*.*.*` Tag 或 `workflow_dispatch` 执行 Draft-First 正式发布；
+  - 新增 `ci-build` 集成分支，配套 [`ci-build-automerge.yml`](./.github/workflows/ci-build-automerge.yml)（短生命分支 `feat/**`、`fix/**`、`chore/**`、`dev/**`、`ci/**`、`docs/**` 自动提 PR 至 `ci-build` 并在 `CI Gate` 全绿后自动 Squash 合并与删除分支）及 [`release-nightly.yml`](./.github/workflows/release-nightly.yml) 滚动构建 `nightly` Pre-release。
+
 ### Documentation & Repository Standards
 - 参照 `FocusWeave-Xposed` 双语工程规范重构文档体系：
   - 将根目录 [`README.md`](./README.md) 升级为中文主门户，并新增 1:1 英文镜像 [`README_EN.md`](./README_EN.md)；
   - 新建严格分离的 [`docs/zh/`](./docs/zh/) 与 [`docs/en/`](./docs/en/) 1:1 双语详尽文档目录（`USER_GUIDE.md`、`ARCHITECTURE.md`、`COMPATIBILITY.md`、`DEVELOPMENT.md`、`ROADMAP.md`）；
-  - 新增 [`tools/verify_docs.py`](./tools/verify_docs.py) 文档链接与双语镜像对称性门禁，并接入 [`.github/workflows/ci.yml`](./.github/workflows/ci.yml)。
+  - 新增 [`tools/verify_docs.py`](./tools/verify_docs.py) 文档链接与双语镜像对称性门禁，并接入 [`docs-ci.yml`](./.github/workflows/docs-ci.yml)。
 
 ---
 

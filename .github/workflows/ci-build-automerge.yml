@@ -1,0 +1,110 @@
+name: Auto-PR & Merge to ci-build
+
+on:
+  push:
+    branches:
+      - 'feat/**'
+      - 'fix/**'
+      - 'chore/**'
+      - 'dev/**'
+      - 'ci/**'
+      - 'docs/**'
+
+permissions:
+  contents: write
+  pull-requests: write
+  checks: read
+
+concurrency:
+  group: auto-pr-ci-build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  auto-pr-to-ci-build:
+    name: Auto-PR & Auto-Merge into ci-build (Never main)
+    if: >-
+      github.ref_name != 'main' &&
+      github.ref_name != 'master' &&
+      github.ref_name != 'ci-build'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Create or update PR targeting ci-build and enable auto-merge
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HEAD_BRANCH: ${{ github.ref_name }}
+          HEAD_SHA: ${{ github.sha }}
+          REPO: ${{ github.repository }}
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          # Hard invariant: main MUST NEVER be an auto-merge target.
+          BASE_BRANCH="ci-build"
+          if [[ "$BASE_BRANCH" == "main" || "$BASE_BRANCH" == "master" ]]; then
+            echo "::error::Refusing to auto-merge into protected release branch $BASE_BRANCH"
+            exit 1
+          fi
+          if [[ "$HEAD_BRANCH" == "main" || "$HEAD_BRANCH" == "master" || "$HEAD_BRANCH" == "ci-build" ]]; then
+            echo "::error::Refusing to process protected branch $HEAD_BRANCH as short-lived head"
+            exit 1
+          fi
+
+          # Ensure ci-build exists and branch has commits ahead of ci-build
+          if ! git rev-parse --verify "origin/$BASE_BRANCH" >/dev/null 2>&1; then
+            echo "::error::Target integration branch origin/$BASE_BRANCH does not exist."
+            exit 1
+          fi
+          AHEAD=$(git rev-list --count "origin/$BASE_BRANCH..HEAD")
+          if [[ "$AHEAD" -eq 0 ]]; then
+            echo "Branch $HEAD_BRANCH has 0 commits ahead of $BASE_BRANCH; skipping PR."
+            exit 0
+          fi
+
+          EXISTING_PR=$(gh pr list --repo "$REPO" --base "$BASE_BRANCH" --head "$HEAD_BRANCH" --state open --json number --jq '.[0].number // empty')
+          if [[ -z "$EXISTING_PR" ]]; then
+            COMMIT_SUBJECT=$(git log -1 --pretty=%s)
+            PR_URL=$(gh pr create \
+              --repo "$REPO" \
+              --base "$BASE_BRANCH" \
+              --head "$HEAD_BRANCH" \
+              --title "$COMMIT_SUBJECT" \
+              --body "Automated short-lived branch integration PR targeting \`ci-build\` (Nightly channel).
+
+- Source branch: \`$HEAD_BRANCH\` (\`$HEAD_SHA\`)
+- Target branch: \`ci-build\` (**\`main\` is never auto-merged**)
+- Merge policy: Squash & delete source branch automatically once \`CI Gate\` passes.")
+            PR_NUM=$(basename "$PR_URL")
+            echo "Created PR #$PR_NUM ($PR_URL)"
+          else
+            PR_NUM="$EXISTING_PR"
+            echo "Reusing open PR #$PR_NUM targeting $BASE_BRANCH"
+          fi
+
+          # Verify PR base is strictly ci-build before enabling auto-merge
+          ACTUAL_BASE=$(gh pr view "$PR_NUM" --repo "$REPO" --json baseRefName --jq '.baseRefName')
+          if [[ "$ACTUAL_BASE" != "ci-build" ]]; then
+            echo "::error::Safety abort: PR #$PR_NUM base is $ACTUAL_BASE (expected ci-build)"
+            exit 1
+          fi
+
+          # Enable native GitHub auto-merge (waits for required CI Gate check on ci-build)
+          if gh pr merge "$PR_NUM" --repo "$REPO" --auto --squash --delete-branch; then
+            echo "Enabled native auto-merge (squash + delete branch) on PR #$PR_NUM -> ci-build"
+          else
+            echo "Native --auto returned non-zero (PR may already be clean/mergeable); verifying CI Gate before merge..."
+            GATE_STATE=$(gh api "repos/$REPO/commits/$HEAD_SHA/check-runs" --jq '[.check_runs[] | select(.name=="CI Gate") | .conclusion] | last // "pending"')
+            echo "CI Gate conclusion for $HEAD_SHA: $GATE_STATE"
+            if [[ "$GATE_STATE" == "success" ]]; then
+              gh pr merge "$PR_NUM" --repo "$REPO" --squash --delete-branch
+              echo "Merged clean PR #$PR_NUM -> ci-build and deleted $HEAD_BRANCH"
+            else
+              echo "CI Gate not yet green ($GATE_STATE); PR #$PR_NUM remains open awaiting CI Gate."
+              exit 1
+            fi
+          fi

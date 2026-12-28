@@ -1,0 +1,212 @@
+name: Main Stable Release
+
+on:
+  push:
+    tags:
+      - 'v*.*.*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Semver release tag (e.g. v0.8.0). Required when publish=true; optional label for dry-run.'
+        required: false
+        default: ''
+        type: string
+      version_code:
+        description: 'Numeric module.prop versionCode (e.g. 800)'
+        required: false
+        default: '800'
+        type: string
+      publish:
+        description: 'Create GitHub Release from main (default false = dry-run artifact only)'
+        required: false
+        default: false
+        type: boolean
+      draft:
+        description: 'Create GitHub Release as draft (recommended Draft-First review)'
+        required: false
+        default: true
+        type: boolean
+      prerelease:
+        description: 'Mark release as prerelease (auto-true for tags containing "-")'
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-main-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  stable-release:
+    name: Build, Verify & Release from main (Manual Only)
+    if: github.repository == 'Skydomainedge/Zygisk-App-IFW-Enhance-Next'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Validate main branch provenance & release parameters
+        id: meta
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT_NAME: ${{ github.event_name }}
+          REF_NAME: ${{ github.ref_name }}
+          INPUT_TAG: ${{ inputs.tag }}
+          INPUT_VCODE: ${{ inputs.version_code }}
+          INPUT_PUBLISH: ${{ inputs.publish }}
+          INPUT_DRAFT: ${{ inputs.draft }}
+          INPUT_PRERELEASE: ${{ inputs.prerelease }}
+          REPO: ${{ github.repository }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json, os, re, subprocess, sys
+
+          event = os.environ['EVENT_NAME']
+          ref = os.environ['REF_NAME']
+          repo = os.environ['REPO']
+          head_sha = subprocess.check_output(['git', 'rev-parse', 'HEAD'], text=True).strip()
+          short_sha = head_sha[:7]
+
+          # Hard provenance gate: stable releases MUST come strictly from `main` (never ci-build or dev branches).
+          is_on_main = subprocess.run(['git', 'merge-base', '--is-ancestor', head_sha, 'origin/main']).returncode == 0
+          if event == 'workflow_dispatch' and ref != 'main':
+              sys.exit(f"ERROR: Main Stable Release workflow_dispatch must run on 'main' (got '{ref}').")
+          if not is_on_main:
+              sys.exit(f"ERROR: Commit {head_sha} is NOT reachable from origin/main; refusing stable release.")
+
+          publish = (event == 'push') or (os.environ['INPUT_PUBLISH'].lower() == 'true')
+          draft = True if event == 'push' else (os.environ['INPUT_DRAFT'].lower() == 'true')
+          tag = ref if event == 'push' else os.environ['INPUT_TAG'].strip()
+          if publish and not tag:
+              sys.exit("ERROR: inputs.tag is required when publish=true.")
+          if not tag:
+              tag = f"v0.8.0-dryrun-{short_sha}"
+
+          if not re.fullmatch(r'^v\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$', tag):
+              sys.exit(f"ERROR: Invalid semver tag: {tag!r}")
+
+          vcode_raw = os.environ.get('INPUT_VCODE', '800').strip() or '800'
+          if not vcode_raw.isdigit() or int(vcode_raw) < 1:
+              sys.exit(f"ERROR: Invalid version_code: {vcode_raw!r}")
+
+          prerelease = (os.environ['INPUT_PRERELEASE'].lower() == 'true') or ('-' in tag)
+
+          if publish:
+              existing = subprocess.run(
+                  ['gh', 'release', 'view', tag, '--repo', repo],
+                  stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+              )
+              if existing.returncode == 0:
+                  sys.exit(f"ERROR: Release {tag} already exists; refusing to overwrite.")
+
+          with open(os.environ['GITHUB_OUTPUT'], 'a', encoding='utf-8') as f:
+              f.write(f"tag={tag}\n")
+              f.write(f"head_sha={head_sha}\n")
+              f.write(f"version_code={int(vcode_raw)}\n")
+              f.write(f"publish={'true' if publish else 'false'}\n")
+              f.write(f"draft={'true' if draft else 'false'}\n")
+              f.write(f"prerelease={'true' if prerelease else 'false'}\n")
+          print(f"Validated main release: tag={tag}, sha={head_sha}, publish={publish}, draft={draft}, prerelease={prerelease}")
+          PY
+
+      - name: Install Clang & LLVM
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang lld llvm
+
+      - name: Setup JDK 21
+        uses: actions/setup-java@v6
+        with:
+          java-version: "21"
+          distribution: "temurin"
+
+      - name: Install Android SDK 36, Build-Tools 36.0.0 & NDK r27d
+        shell: bash
+        run: |
+          set -euo pipefail
+          SDK="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-/usr/local/lib/android/sdk}}"
+          yes | "$SDK/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$SDK" --licenses >/dev/null || true
+          "$SDK/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$SDK" \
+            "platforms;android-36" \
+            "build-tools;36.0.0" \
+            "ndk;27.3.13750724"
+          echo "ANDROID_SDK_ROOT=$SDK" >> "$GITHUB_ENV"
+          echo "ANDROID_NDK_HOME=$SDK/ndk/27.3.13750724" >> "$GITHUB_ENV"
+
+      - name: Fetch hash-pinned androidx.annotation 1.9.1 JAR
+        shell: bash
+        run: |
+          set -euo pipefail
+          JAR_PATH="$RUNNER_TEMP/annotation-jvm-1.9.1.jar"
+          curl -fsSL "https://repo1.maven.org/maven2/androidx/annotation/annotation-jvm/1.9.1/annotation-jvm-1.9.1.jar" -o "$JAR_PATH"
+          echo "1e343917ebf27ba96fe4dc52b1cad7fd32b738fbc6355bb6cd5b3b305d7212d0  $JAR_PATH" | sha256sum -c -
+          echo "ANDROID_ANNOTATION_JAR=$JAR_PATH" >> "$GITHUB_ENV"
+
+      - name: Run full release verification & dual-ABI Fat Module build
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 tools/verify_docs.py
+          python3 manager-app/core-protocol/test-manager-protocol.py
+          python3 manager-app/backup-migration/build.py
+          sudo -E env \
+            "PATH=$PATH" \
+            "JAVA_HOME=$JAVA_HOME" \
+            "ANDROID_SDK_ROOT=$ANDROID_SDK_ROOT" \
+            "ANDROID_NDK_HOME=$ANDROID_NDK_HOME" \
+            "ANDROID_ANNOTATION_JAR=$ANDROID_ANNOTATION_JAR" \
+            python3 zygisk-module/packaging/build_universal_module.py \
+              --build-all \
+              --out-dir "$RUNNER_TEMP/release-dist" \
+              --version-label "${{ steps.meta.outputs.tag }}" \
+              --version-code "${{ steps.meta.outputs.version_code }}"
+
+      - name: Upload Release Workflow Artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: IFW-Enhance-Universal-SDK32-36-${{ steps.meta.outputs.tag }}
+          path: ${{ runner.temp }}/release-dist/*
+          retention-days: 30
+
+      - name: Create Draft-First Stable GitHub Release
+        if: steps.meta.outputs.publish == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          TAG: ${{ steps.meta.outputs.tag }}
+          HEAD_SHA: ${{ steps.meta.outputs.head_sha }}
+          IS_DRAFT: ${{ steps.meta.outputs.draft }}
+          IS_PRE: ${{ steps.meta.outputs.prerelease }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          DIST="$RUNNER_TEMP/release-dist"
+          NOTES="$RUNNER_TEMP/release-notes.md"
+          {
+            echo "## IFW Enhance Next — $TAG"
+            echo ""
+            echo "- Verified commit on \`main\`: \`$HEAD_SHA\`"
+            echo "- Artifact: \`IFW-Enhance-Universal-SDK32-36-$TAG.zip\` (Unified single-package Fat Module: \`arm64-v8a\` + \`x86_64\`, SDK 32–36 + built-in Boot Guard v1)"
+            echo ""
+            echo "### SHA256SUMS"
+            echo '```text'
+            cat "$DIST/SHA256SUMS"
+            echo '```'
+          } > "$NOTES"
+
+          FLAGS=(--repo "$REPO" --target "$HEAD_SHA" --title "IFW Enhance Next $TAG" --notes-file "$NOTES")
+          if [[ "$IS_DRAFT" == "true" ]]; then FLAGS+=(--draft); fi
+          if [[ "$IS_PRE" == "true" ]]; then FLAGS+=(--prerelease); fi
+
+          gh release create "$TAG" "${FLAGS[@]}" \
+            "$DIST/IFW-Enhance-Universal-SDK32-36-$TAG.zip" \
+            "$DIST/build-receipt.json" \
+            "$DIST/SHA256SUMS"

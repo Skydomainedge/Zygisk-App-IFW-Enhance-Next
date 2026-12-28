@@ -39,6 +39,8 @@ def collect_active_docs() -> tuple[list[Path], list[str]]:
         ROOT / "CHANGELOG.md",
         ROOT / "NEXT-GEN-ARCHITECTURE.md",
         ROOT / "THIRD_PARTY_NOTICES.md",
+        ROOT / "zygisk-module/README.md",
+        ROOT / "manager-app/README.md",
     ]
     active.extend(zh_docs)
     active.extend(en_docs)

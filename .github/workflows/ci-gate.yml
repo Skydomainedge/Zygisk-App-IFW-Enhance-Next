@@ -1,0 +1,149 @@
+name: CI Gate
+
+on:
+  pull_request:
+    branches: [ main, ci-build ]
+  push:
+    branches:
+      - main
+      - ci-build
+      - 'feat/**'
+      - 'fix/**'
+      - 'chore/**'
+      - 'dev/**'
+      - 'ci/**'
+      - 'docs/**'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-gate-${{ github.ref }}-${{ github.event_name }}
+  cancel-in-progress: true
+
+jobs:
+  detect-changes:
+    name: Detect Affected Domains
+    runs-on: ubuntu-latest
+    outputs:
+      module: ${{ steps.filter.outputs.module }}
+      app: ${{ steps.filter.outputs.app }}
+      docs: ${{ steps.filter.outputs.docs }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Compute affected domains
+        id: filter
+        shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          REF_NAME: ${{ github.ref_name }}
+          PR_BASE: ${{ github.base_ref }}
+          BEFORE_SHA: ${{ github.event.before }}
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import os, subprocess
+
+          event = os.environ['EVENT_NAME']
+          ref = os.environ['REF_NAME']
+          pr_base = os.environ.get('PR_BASE', '')
+          before = os.environ.get('BEFORE_SHA', '')
+
+          def set_out(m, a, d):
+              with open(os.environ['GITHUB_OUTPUT'], 'a', encoding='utf-8') as f:
+                  f.write(f"module={'true' if m else 'false'}\n")
+                  f.write(f"app={'true' if a else 'false'}\n")
+                  f.write(f"docs={'true' if d else 'false'}\n")
+              print(f"Affected domains -> module={m}, app={a}, docs={d}")
+
+          # Always run full verification on main and ci-build branch pushes
+          if event == 'push' and ref in ('main', 'ci-build'):
+              set_out(True, True, True)
+              raise SystemExit(0)
+
+          base_ref = None
+          if event == 'pull_request' and pr_base:
+              base_ref = f"origin/{pr_base}"
+          elif before and before != '0' * 40:
+              r = subprocess.run(['git', 'cat-file', '-e', f'{before}^{{commit}}'])
+              if r.returncode == 0:
+                  base_ref = before
+          if not base_ref:
+              r = subprocess.run(['git', 'rev-parse', '--verify', 'origin/ci-build'], capture_output=True)
+              if r.returncode == 0:
+                  base_ref = 'origin/ci-build'
+
+          if not base_ref:
+              set_out(True, True, True)
+              raise SystemExit(0)
+
+          diff = subprocess.check_output(['git', 'diff', '--name-only', f'{base_ref}...HEAD'], text=True).splitlines()
+          if not diff:
+              # Fallback to HEAD~1 if branch has no diff vs base
+              r = subprocess.run(['git', 'diff', '--name-only', 'HEAD~1', 'HEAD'], capture_output=True, text=True)
+              diff = r.stdout.splitlines() if r.returncode == 0 else []
+
+          print("Changed files:", diff)
+          m = any(
+              p.startswith(('zygisk-module/', 'contracts/'))
+              or p in ('.github/workflows/module-ci.yml', '.github/workflows/ci-gate.yml')
+              for p in diff
+          )
+          a = any(
+              p.startswith(('manager-app/', 'contracts/'))
+              or p in ('.github/workflows/app-ci.yml', '.github/workflows/ci-gate.yml')
+              for p in diff
+          )
+          d = any(
+              p.startswith(('docs/', 'contracts/', 'tools/'))
+              or p.endswith('README.md')
+              or p in ('README_EN.md', 'CHANGELOG.md', 'NEXT-GEN-ARCHITECTURE.md', 'THIRD_PARTY_NOTICES.md', '.github/workflows/docs-ci.yml', '.github/workflows/ci-gate.yml')
+              for p in diff
+          )
+          if not (m or a or d):
+              d = True
+          set_out(m, a, d)
+          PY
+
+  module-ci:
+    needs: detect-changes
+    if: needs.detect-changes.outputs.module == 'true'
+    uses: ./.github/workflows/module-ci.yml
+
+  app-ci:
+    needs: detect-changes
+    if: needs.detect-changes.outputs.app == 'true'
+    uses: ./.github/workflows/app-ci.yml
+
+  docs-ci:
+    needs: detect-changes
+    if: needs.detect-changes.outputs.docs == 'true'
+    uses: ./.github/workflows/docs-ci.yml
+
+  ci-gate:
+    name: CI Gate
+    needs: [ detect-changes, module-ci, app-ci, docs-ci ]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Evaluate domain CI results
+        shell: bash
+        env:
+          RES_DETECT: ${{ needs.detect-changes.result }}
+          RES_MODULE: ${{ needs.module-ci.result }}
+          RES_APP: ${{ needs.app-ci.result }}
+          RES_DOCS: ${{ needs.docs-ci.result }}
+        run: |
+          set -euo pipefail
+          echo "detect=$RES_DETECT module=$RES_MODULE app=$RES_APP docs=$RES_DOCS"
+          for r in "$RES_DETECT" "$RES_MODULE" "$RES_APP" "$RES_DOCS"; do
+            if [[ "$r" != "success" && "$r" != "skipped" ]]; then
+              echo "::error::One or more domain CI checks did not succeed."
+              exit 1
+            fi
+          done
+          echo "All affected domain CI checks passed."

@@ -10,7 +10,7 @@
 
 **简体中文** · [English](./README_EN.md)
 
-[![CI](https://github.com/Skydomainedge/Zygisk-App-IFW-Enhance-Next/actions/workflows/ci.yml/badge.svg)](https://github.com/Skydomainedge/Zygisk-App-IFW-Enhance-Next/actions/workflows/ci.yml)
+[![CI Gate](https://github.com/Skydomainedge/Zygisk-App-IFW-Enhance-Next/actions/workflows/ci-gate.yml/badge.svg)](https://github.com/Skydomainedge/Zygisk-App-IFW-Enhance-Next/actions/workflows/ci-gate.yml)
 [![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](./LICENSE)
 [![Zygisk](https://img.shields.io/badge/Zygisk-API%20v2%20%C2%B7%20Single--ZIP-6366f1.svg)](#architecture)
 [![Android](https://img.shields.io/badge/Android-API%2032%E2%80%9336%20%2864--bit%29-3ddc84.svg)](#compatibility-status)
@@ -48,7 +48,7 @@
   - **精准同步 PMS 事务路由与隐蔽性**：仅在 `Binder.execTransact` 拦截动态解析的 `IPackageManager$Stub` 查询事务（`queryIntentActivities` / `queryIntentActivityOptions` / `queryIntentServices`，同步保留 SDK 32 `int` 与 SDK 33–36 `long` 双重载且无 `l2i` 截断），仅放行同步白名单 flags（`TF_ACCEPT_FDS | FLAG_COLLECT_NOTED_APP_OPS | TF_CLEAR_BUF`，严格拒绝 `TF_ONE_WAY`），`root`/`shell`/无关事务零开销直通，**零 `kr328.magic` 接口描述符或本地接口暴露**；
   - **16 KB 页大小对齐**：全部原生二进制启用 `-z max-page-size=16384 -z relro -z now -z noexecstack`，同时兼容 4 KB 与 16 KB 内核。
 - **面向下一代管理客户端的冻结契约与洁净基础层**
-  - 在 `manager-integration/`、`backup-migration/` 与 `contracts/` 中沉淀纯开源的 **三层分离状态协议**（Boot Guard / 模块变体 / 实时 PMS 握手）、Root 命令白名单桥接、IFW XML 原子写入规范与 25 项夹具验证的严格 JSON 备份校验器（`StrictBackup`），直接支撑 v1.0 Jetpack Compose / Material 3 管理 App 独立开发。
+  - 在 `manager-app/`（独立工作区，暂缓 UI 迭代以等待外部 UI 现代化模板完工）与 `contracts/` 中沉淀纯开源的 **三层分离状态协议**（Boot Guard / 模块变体 / 实时 PMS 握手）、Root 命令白名单桥接、IFW XML 原子写入规范与 25 项夹具验证的严格 JSON 备份校验器（`StrictBackup`），与 `zygisk-module/` 目录及 CI 流水线彻底隔离。
 
 ---
 
@@ -111,17 +111,14 @@ flowchart TB
 
 ### 代码分层与职责边界
 
-| 目录 / 模块 | 语言与环境 | 职责边界 |
+| 目录 / 模块 | 所属工作区 & 语言 | 职责边界 |
 | --- | --- | --- |
-| `production-adapter/repaired-loader/` | C11 / C++17（API 32，16 KB 对齐） | Zygisk 生命周期、`art_backend.c` 动态 ELF64 解析、`guard_gate.c` 认证 Companion、`binder.c` 同步 PMS 路由及全套宿主机 C 单测 |
-| `production-adapter/business-dex/` | Java 17 → DEX（`--min-api 32`） | `Main`、`Proxy`、`Firewall`、`ServiceManagerProxy`、`ServerProxy`、`BinderInterceptors` 与 `ServerProxy` 契约单测 |
-| `boot-guard/` | 纯 C11（API 26 PIE，16 KB 对齐） | 独立无依赖 Boot Guard v1 状态机 CLI（`init`/`begin`/`stable`/`current-status`/`reset`）与 39 项防篡改/防符号链接/防重放单测 |
-| `boot-chain/` | POSIX `sh` | 统一模块 `common.sh`、`post-fs-data.sh`、零 `awk` `service.sh` 与 16 项生命周期 mock 测试 |
-| `hideapi/` | Java 17（仅编译期 stub） | `IPackageManager`、`IntentFirewall`、`ActivityManagerInternal`、`LocalServices`、`ServiceManager` 隐藏 API 存根（绝不打包进 `classes.dex`） |
-| `manager-integration/` | 纯 Java 17 | 三层分离状态解析（`Protocol`）、非代理受限 `su` 执行器（`RootClient`）、写门禁（`Safety`）、IFW 规则桥（`IfwRulesBridge`）及 103 项宿主机测试 |
-| `backup-migration/` | 纯 Java 17 + Python | 严格 JSON 备份解析/验证器（`StrictBackup`，支持 437+ 条目与未知字段保真）及 25 项安全夹具 |
-| `contracts/` | JSON Schema + Markdown | 冻结接口契约：Boot Guard v1 Schema、Manager 三层状态、Companion IPC、IFW XML |
-| `packaging/` | Python 3 | 确定性单包 Fat Module 构建器（`build_universal_module.py`），自动合成双架构单包、生成 `SHA256SUMS` 与 `manifest.json` |
+| [`zygisk-module/loader/`](./zygisk-module/README.md) | **Module** · C11 / C++17 & Java 17 → DEX | Zygisk 生命周期、`art_backend.c` 动态 ELF64 解析、`guard_gate.c` 认证 Companion、`binder.c` 同步 PMS 路由、业务 `classes.dex` 及宿主机单测 |
+| `zygisk-module/boot-guard/` & `boot-chain/` | **Module** · 纯 C11 & POSIX `sh` | Boot Guard v1 状态机 CLI（39 项单测）与零 `awk` 生命周期脚本（16 项 mock 测试） |
+| `zygisk-module/hideapi/` & `packaging/` | **Module** · Java 17 stub & Python 3 | 仅编译期 Android 隐藏 API stub 与确定性单包 Fat Module 构建器（`build_universal_module.py`） |
+| [`manager-app/core-protocol/`](./manager-app/README.md) | **App** · 纯 Java 17 | 三层分离状态解析（`Protocol`）、受限 `su` 执行器（`RootClient`）、写门禁（`Safety`）、IFW 规则桥（`IfwRulesBridge`）与解耦协议夹具 |
+| `manager-app/backup-migration/` | **App** · 纯 Java 17 + Python | 严格 JSON 备份解析/验证器（`StrictBackup`，支持 437+ 条目保真）及 25 项边界夹具（UI 层待模板仓库完工后接入） |
+| `contracts/` · `docs/` · `tools/` | **Shared** · JSON Schema / Markdown / Python | 冻结跨领域契约、1:1 中英双语文档与 `verify_docs.py` 文档门禁 |
 
 ---
 
@@ -135,7 +132,7 @@ flowchart TB
 
 ### 单包刷入产物
 
-自行构建（`packaging/build_universal_module.py --build-all`）后将产出单一模块包：
+自行构建（`zygisk-module/packaging/build_universal_module.py --build-all`）或从 `ci-build` Nightly / `main` Release 下载后将产出单一模块包：
 
 | 产物文件名 | 适用平台 | 说明 |
 | --- | --- | --- |
@@ -189,24 +186,29 @@ flowchart TB
 | 注解依赖（打包 DEX 需要） | `androidx.annotation:annotation-jvm` |
 
 ```sh
-# 1. 文档双语镜像与相对链接校验
+# 1. 文档双语镜像与相对链接校验（Docs CI）
 python3 tools/verify_docs.py
 
-# 2. 宿主机全套 CI 单测（Linux / WSL，无需 Android SDK/NDK；root 权限用于校验 0600/0700 所有权夹具）
-sudo -E python3 boot-guard/build_c.py --host-only
-sudo -E python3 boot-chain/scripts/test_mock.py
-sudo -E python3 production-adapter/rebuild-loader.py --host-only
-python3 manager-integration/test-manager-protocol.py --host-only
-python3 backup-migration/build.py --host-only
-bash native/run-tests.sh
-python3 transport-redesign/run.py
+# 2. Zygisk 模块域宿主机测试（Module CI，无需 Android SDK/NDK）
+sudo -E python3 zygisk-module/boot-guard/build_c.py --host-only
+sudo -E python3 zygisk-module/boot-chain/scripts/test_mock.py
+sudo -E python3 zygisk-module/loader/rebuild-loader.py --host-only
+bash zygisk-module/native-policy/run-tests.sh
+python3 zygisk-module/transport-redesign/run.py
 
-# 3. 全量交叉编译并生成单包 Fat Module（需配置 ANDROID_SDK_ROOT / ANDROID_NDK_HOME / ANDROID_ANNOTATION_JAR）
-sudo -E python3 packaging/build_universal_module.py --build-all
-# 产物输出：dist/IFW-Enhance-Universal-SDK32-36-v0.8.zip + dist/SHA256SUMS + dist/manifest.json
+# 3. Manager App 核心域宿主机测试（App CI，与模块域完全隔离）
+python3 manager-app/core-protocol/test-manager-protocol.py --host-only
+python3 manager-app/backup-migration/build.py --host-only
+
+# 4. 全量交叉编译并生成单包 Fat Module（需配置 ANDROID_SDK_ROOT / ANDROID_NDK_HOME / ANDROID_ANNOTATION_JAR）
+sudo -E python3 zygisk-module/packaging/build_universal_module.py --build-all
+# 产物输出：zygisk-module/dist/IFW-Enhance-Universal-SDK32-36-v0.8.zip + SHA256SUMS + build-receipt.json
 ```
 
-持续集成由 [`.github/workflows/ci.yml`](./.github/workflows/ci.yml) 在每次 `master` 推送与 PR 自动运行全部宿主机 C / Shell / JVM 测试与文档校验门禁。
+### 分支治理与隔离工作流（`ci-build` Nightly 与 `main` Stable）
+- **域隔离 CI**：[`module-ci.yml`](./.github/workflows/module-ci.yml)（`zygisk-module/`）、[`app-ci.yml`](./.github/workflows/app-ci.yml)（`manager-app/`）与 [`docs-ci.yml`](./.github/workflows/docs-ci.yml)（`docs/`）彼此独立，由 [`ci-gate.yml`](./.github/workflows/ci-gate.yml) 按变更路径按需调度并汇总为统一必选门禁 **`CI Gate`**。
+- **`ci-build`（Nightly 集成分支）**：向短生命分支（`feat/**`、`fix/**`、`chore/**`、`dev/**`、`ci/**`、`docs/**`）推送后，[`ci-build-automerge.yml`](./.github/workflows/ci-build-automerge.yml) 自动创建指向 `ci-build` 的 PR，待 `CI Gate` 全绿后自动 Squash 合并并清理源分支；[`release-nightly.yml`](./.github/workflows/release-nightly.yml) 随后自动交叉编译双架构单包并滚动更新 `nightly` Pre-release。
+- **`main`（受保护稳定发布分支）**：**严禁自动合并**（受 GitHub Ruleset 与工作流硬断言双重拦截），仅允许维护者人工审核合并 `ci-build → main` 后通过手动 `v*.*.*` Tag 或 `workflow_dispatch` 触发 [`release-main.yml`](./.github/workflows/release-main.yml) 执行 Draft-First 正式发布。
 
 ---
 

@@ -50,7 +50,7 @@ def run(a):
 
 
 try:
-    head, head_src = tc.read_repo_head(P)
+    head, head_src = tc.read_repo_head(P.parent)
     r["repo_head"] = head
     r["repo_head_source"] = head_src
 
