@@ -25,9 +25,10 @@
 以下全部命令分别对应独立工作流 [`docs-ci.yml`](../../.github/workflows/docs-ci.yml)、[`module-ci.yml`](../../.github/workflows/module-ci.yml) 与 [`app-ci.yml`](../../.github/workflows/app-ci.yml)（由 [`ci-gate.yml`](../../.github/workflows/ci-gate.yml) 统一调度）：
 
 ```sh
-# 1. Docs CI：文档双语 1:1 镜像、链接校验与同步发版配对校验器单测（11 项）
+# 1. Docs CI：文档双语 1:1 镜像、链接校验、同步发版校验与前端契约一致性校验
 python3 tools/verify_docs.py
 python3 tools/test_paired_release.py
+python3 tools/test_frontend_contract.py
 
 # 2. Module CI：Zygisk 模块与 Boot Guard 宿主机测试（与 manager-app 完全隔离）
 sudo -E python3 zygisk-module/boot-guard/build_c.py --host-only

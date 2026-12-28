@@ -25,9 +25,10 @@ All scripts resolve tools from standard environment variables with zero personal
 These commands map directly to [`docs-ci.yml`](../../.github/workflows/docs-ci.yml), [`module-ci.yml`](../../.github/workflows/module-ci.yml), and [`app-ci.yml`](../../.github/workflows/app-ci.yml) (orchestrated by [`ci-gate.yml`](../../.github/workflows/ci-gate.yml)):
 
 ```sh
-# 1. Docs CI: bilingual 1:1 mirror, link check & paired co-release verifier unit tests (11 cases)
+# 1. Docs CI: bilingual 1:1 mirror, link check, paired co-release & frontend contract verifiers
 python3 tools/verify_docs.py
 python3 tools/test_paired_release.py
+python3 tools/test_frontend_contract.py
 
 # 2. Module CI: Zygisk module & Boot Guard host tests (isolated from manager-app)
 sudo -E python3 zygisk-module/boot-guard/build_c.py --host-only

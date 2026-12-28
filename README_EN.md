@@ -243,10 +243,11 @@ sudo -E python3 zygisk-module/packaging/build_universal_module.py --build-all
 | --- | --- | --- |
 | [User Guide & Troubleshooting](./docs/en/USER_GUIDE.md) | Users | Single-ZIP install, legacy 2-module migration, runtime verification, and `READ_ONLY_SAFE` recovery |
 | [Architecture & Security Design](./docs/en/ARCHITECTURE.md) | Architects / Developers | Dynamic SDK 32–36 ART gate, Companion IPC, scoped Binder router, and Boot Guard state machine |
+| [Frontend Contract & Lifecycle Guide](./docs/en/FRONTEND_CONTRACT.md) | App / UI Developers | R1/R2/A1/A2 real-time vs async tiers, lifecycle & process-death resilience, 5-layer decoupling, visual craft & UI stability |
 | [Compatibility & Verification Boundaries](./docs/en/COMPATIBILITY.md) | Users / Testers | API 32–37 support matrix, real `libart.so` ELF / VM / device evidence boundaries, and untested items |
 | [Development, Build & Testing Guide](./docs/en/DEVELOPMENT.md) | Contributors / Maintainers | Toolchain setup, host CI commands, dual-ABI Fat Module builds, and docs/privacy gates |
 | [Roadmap](./docs/en/ROADMAP.md) | Everyone | Completed milestones and P0–P2 evolution priorities (linked with [Next-Gen Blueprint](./NEXT-GEN-ARCHITECTURE.md)) |
-| [Interface Contracts](./contracts/) | Client / Protocol Developers | [Guard v1 Schema](./contracts/guard-protocol-v1.schema.json) · [Manager Status](./contracts/manager-status-contract.md) · [Companion IPC](./contracts/companion-ipc-protocol.md) · [IFW XML](./contracts/ifw-xml-contract.md) |
+| [Interface Contracts](./contracts/) | Client / Protocol Developers | [Guard v1 Schema](./contracts/guard-protocol-v1.schema.json) · [Manager Status](./contracts/manager-status-contract.md) · [Frontend Contract](./contracts/frontend-architecture-contract.md) · [Companion IPC](./contracts/companion-ipc-protocol.md) · [IFW XML](./contracts/ifw-xml-contract.md) |
 | [Changelog](./CHANGELOG.md) | Everyone | `v0.8-universal`, `v0.7-pjz110-scoped`, and upstream `v22TIW` history |
 | [Third-Party Notices](./THIRD_PARTY_NOTICES.md) | Legal / Audit | Upstream GPL-3.0 and MIT component attributions and modifications |
 
