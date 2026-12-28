@@ -47,19 +47,19 @@ Evolved from [TigerBeanst/Riru-IFWEnhance-TIW](https://github.com/TigerBeanst/Ri
 
 ### 1. Run Host Unit Tests (Linux / WSL, requires `clang`, `python3`, JDK 17/21)
 ```bash
-# Boot Guard C host fixture suite (40+ cases)
-python3 boot-guard/build_c.py --host-only
+# Boot Guard C host fixture suite (39 root-enforced cases)
+sudo -E python3 boot-guard/build_c.py --host-only
 
 # Boot-chain 16 lifecycle mock tests (zero-awk POSIX sh)
-python3 boot-chain/scripts/test_mock.py
+sudo -E python3 boot-chain/scripts/test_mock.py
 
 # Native loader host tests: Binder router, dynamic ART ELF64 resolver, Companion IPC + Guard gate
-sudo python3 production-adapter/rebuild-loader.py --host-only
+sudo -E python3 production-adapter/rebuild-loader.py --host-only
 
 # Manager 3-layer status protocol & RootClient tests
 python3 manager-integration/test-manager-protocol.py --host-only
 
-# Strict JSON backup parser tests (26 fixtures)
+# Strict JSON backup parser tests (25 fixtures)
 python3 backup-migration/build.py --host-only
 ```
 
