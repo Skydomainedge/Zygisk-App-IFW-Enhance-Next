@@ -75,3 +75,10 @@
 
 - **持久化格式**（见 [`contracts/guard-protocol-v1.schema.json`](../../contracts/guard-protocol-v1.schema.json)）：4912 字节定长 `Envelope`（4880 字节 `State` + 32 字节 SHA-256），由独占/共享 `flock` 与原子 `renameat + fsync` 保护，拒绝符号链接、硬链接、FIFO、截断与越权权限。
 - **防重放与零 `awk` 观测**：历史记录保留最多 128 个唯一 `boot_id` 防止回滚重放；`service.sh` 使用纯 POSIX `sh` 的 `while read` 解析 `ps -A -o PID,NAME` 获取 `system_server` PID，确保在无 `awk` 的 Android 12–14 ROM 上同样可靠收敛。
+
+---
+
+## 6. 管理客户端前端架构与生命周期契约（`manager-app/`）
+
+- 前端架构与生命周期治理严格受 [`contracts/frontend-architecture-contract.md`](../../contracts/frontend-architecture-contract.md) 及机器可读预算 [`contracts/frontend-lifecycle-spec.json`](../../contracts/frontend-lifecycle-spec.json) 约束，详见双语专题手册 [前端架构契约与生命周期管理](./FRONTEND_CONTRACT.md)。
+- 核心红线包括：视觉样式委托给外部 M3E 模板仓库（不硬编码样式令牌）、四级并发边界（R1 帧级草稿同步 / R2 事件驱动准实时 / A1 可取消异步 / A2 应用级不可中断原子写事务）、无闪烁状态机与 OEM SAF 进程被杀恢复、五层单向解耦（零 `zygisk-module/` 反向依赖、核心层无头化）及 UI 运行稳定性不变量。

@@ -17,7 +17,8 @@ This guide covers single-ZIP installation, seamless migration from the legacy 2-
 ## 2. Single-ZIP Installation & Legacy Migration
 
 ### 2.1 Fresh Install
-1. Flash `IFW-Enhance-Universal-SDK32-36-v0.8.zip` inside BakaSU / KernelSU / Magisk Manager (Boot Guard v1 and both 64-bit Zygisk loaders are embedded inside—**do not flash a separate Boot Guard ZIP**).
+1. **Download Matching Pairs from the Same Release**: Always download the Zygisk Module and Manager App together from the exact same GitHub Release entry (verifiable via the bundled `SHA256SUMS` and `release-manifest.json`)—**never mix Module and App builds across different releases**.
+2. Flash `IFW-Enhance-Universal-SDK32-36-<version>.zip` inside BakaSU / KernelSU / Magisk Manager (Boot Guard v1 and both 64-bit Zygisk loaders are embedded inside—**do not flash a separate Boot Guard ZIP**).
 2. `customize.sh` automatically:
    - Checks Android SDK API level (aborts fail-closed below API 32; warns above API 36 while relying on runtime fail-closed gates);
    - Selects the active 64-bit ABI (`arm64-v8a` or `x86_64`), verifies SHA-256 of `.so`, `guard`, and `classes.dex`, and removes unused ABI binaries;

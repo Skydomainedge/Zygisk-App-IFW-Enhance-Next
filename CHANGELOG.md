@@ -6,6 +6,19 @@
 
 ## [Unreleased]
 
+### Frontend Architecture & Lifecycle Management Contract
+- **冻结前端架构契约与生命周期规范（视觉样式委托外部 M3E 模板仓库）**：
+  - 新增规范性契约 [`contracts/frontend-architecture-contract.md`](./contracts/frontend-architecture-contract.md)、机器可读预算规范 [`contracts/frontend-lifecycle-spec.json`](./contracts/frontend-lifecycle-spec.json) 及 1:1 双语专题手册 [`docs/zh/FRONTEND_CONTRACT.md`](./docs/zh/FRONTEND_CONTRACT.md) / [`docs/en/FRONTEND_CONTRACT.md`](./docs/en/FRONTEND_CONTRACT.md)；
+  - 明确视觉质感与样式令牌交由外部 M3E（Material 3 Expressive）模板仓库承载，本仓契约聚焦 R1（帧级同步实时）/ R2（事件驱动准实时）/ A1（可取消异步）/ A2（应用级不可中断原子事务）四级并发边界、五层单向解耦（无头化核心层、零 `zygisk-module/` 反向耦合）、抗 OEM SAF 进程被杀恢复、UI 稳定性与无障碍不变量以及 App ↔ Module 版本列车配对自检；
+  - 新增 [`tools/test_frontend_contract.py`](./tools/test_frontend_contract.py) 契约一致性校验器并接入 [`docs-ci.yml`](./.github/workflows/docs-ci.yml)。
+
+### Synchronized Module + App Co-Release Pipeline
+- **模块与管理客户端同栏目同步发布（防用户侧版本混乱）**：
+  - 新增唯一跨领域发版契约 [`contracts/release-train.json`](./contracts/release-train.json)，锁定双端 `module_id`、`guard_protocol_version`、SDK 范围与握手协议常量；
+  - 将发版编译彻底解耦为互不混杂的可复用工作流 [`module-build.yml`](./.github/workflows/module-build.yml)（仅构建 `zygisk-module/`）与 [`app-build.yml`](./.github/workflows/app-build.yml)（仅构建 `manager-app/` + 独占签名密钥，并内置 [`manager-app/packaging/build_app_release.py`](./manager-app/packaging/build_app_release.py) 自动探测 UI Gradle APK 或过渡期核心 SDK Bundle）；
+  - 新增 fail-closed 配对校验合装器 [`tools/assemble_paired_release.py`](./tools/assemble_paired_release.py) 及 11 项单测 [`tools/test_paired_release.py`](./tools/test_paired_release.py)，在 [`release-nightly.yml`](./.github/workflows/release-nightly.yml) 与 [`release-main.yml`](./.github/workflows/release-main.yml) 发布前强校验双端 `git_head`、`version_label`、`version_code`、契约与 SHA-256 完全一致，并在**同一 GitHub Release 栏目**同步发布模块、客户端、统一 `release-manifest.json` 与统一 `SHA256SUMS`。
+  - 修复 `ci-build-automerge.yml` 通过 `GITHUB_TOKEN` 自动合入 `ci-build` 后无法触发 `push` 事件的边界：合入后自动通过 `workflow_dispatch` 派发同步 Nightly 构建，并在 `release-nightly.yml` 中增加 `workflow_run` 与 Commit SHA 去重保护。
+
 ### Monorepo Workspace Isolation & CI/CD Branch Governance
 - **严格隔离模块域与客户端域目录与工作流**：
   - 系统侧组件统一收拢至 [`zygisk-module/`](./zygisk-module/README.md)（`boot-guard`、`boot-chain`、`hideapi`、`loader`、`native-policy`、`transport-redesign`、`packaging`）；

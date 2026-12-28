@@ -27,7 +27,8 @@ This roadmap tracks completed milestones and prioritized next steps toward **IFW
 - [ ] Add a tag-driven GitHub Actions Release workflow that cross-compiles `IFW-Enhance-Universal-SDK32-36-*.zip` with `SHA256SUMS` and build receipts (Draft-First).
 
 ### P1 · Clean-Room Manager App (Kotlin + Jetpack Compose + Material 3)
-- [ ] Replace the legacy smali-patched client with a clean open-source Manager App built on [`contracts/manager-status-contract.md`](../../contracts/manager-status-contract.md) and `manager-integration/`:
+- [x] Freeze the Frontend Architecture & Lifecycle Management Contract ([`contracts/frontend-architecture-contract.md`](../../contracts/frontend-architecture-contract.md), [`contracts/frontend-lifecycle-spec.json`](../../contracts/frontend-lifecycle-spec.json), and [Frontend Contract Guide](./FRONTEND_CONTRACT.md)), delegating visual tokens to the external M3E template repo while locking down the 4-tier concurrency matrix, 5-layer decoupling, process-death survival, and runtime UI stability gates.
+- [ ] Replace the legacy smali-patched client once the external UI modernization template lands, building on [`contracts/manager-status-contract.md`](../../contracts/manager-status-contract.md) and `manager-app/`:
   - Dynamic Color (Monet), adaptive light/dark theme, edge-to-edge layout, and Android 16 predictive back;
   - Live 3-layer status dashboard (Boot Guard generation/SAFE latch + guided reset, module variant / bypass warning banner, live PMS handshake + rule counts);
   - Fast search & filtering by app/package/category (`Send / Multi / View / Text / Browser`) and installed vs archived/uninstalled rules (never silently losing uninstalled app rules);

@@ -11,6 +11,7 @@
 **简体中文** · [English](./README_EN.md)
 
 [![CI Gate](https://github.com/Skydomainedge/Zygisk-App-IFW-Enhance-Next/actions/workflows/ci-gate.yml/badge.svg)](https://github.com/Skydomainedge/Zygisk-App-IFW-Enhance-Next/actions/workflows/ci-gate.yml)
+[![Nightly](https://img.shields.io/github/v/release/Skydomainedge/Zygisk-App-IFW-Enhance-Next?include_prereleases&label=Nightly&color=f59e0b)](https://github.com/Skydomainedge/Zygisk-App-IFW-Enhance-Next/releases/tag/nightly)
 [![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](./LICENSE)
 [![Zygisk](https://img.shields.io/badge/Zygisk-API%20v2%20%C2%B7%20Single--ZIP-6366f1.svg)](#architecture)
 [![Android](https://img.shields.io/badge/Android-API%2032%E2%80%9336%20%2864--bit%29-3ddc84.svg)](#compatibility-status)
@@ -130,13 +131,15 @@ flowchart TB
 - **系统版本**：Android 12L–16（`API 32–36`，64 位 `arm64-v8a` 或 `x86_64`）。
 - **Root 与 Zygisk 框架**：BakaSU / KernelSU / APatch / Magisk，且已启用 Zygisk（推荐 Zygisk Next / ReZygisk 或 Magisk 内置 Zygisk）。
 
-### 单包刷入产物
+### 同步发版产物（模块与客户端同栏目发布）
 
-自行构建（`zygisk-module/packaging/build_universal_module.py --build-all`）或从 `ci-build` Nightly / `main` Release 下载后将产出单一模块包：
+无论是 `ci-build` 滚动 Nightly 还是 `main` 正式 Release，**Zygisk 模块与 Manager App 均严格构建自同一提交与同一版本列车，并同步发布在同一 GitHub Release 栏目下**（统一 `release-manifest.json` 与 `SHA256SUMS`），杜绝用户侧混用不匹配版本：
 
-| 产物文件名 | 适用平台 | 说明 |
+| 同步产物文件名 | 组件 | 适用平台与说明 |
 | --- | --- | --- |
-| `IFW-Enhance-Universal-SDK32-36-v0.8.zip` | `arm64-v8a` 真机 & `x86_64` 虚拟测试平台 | **单包合一**：内置双架构 Zygisk 加载器 + Boot Guard v1，安装时自动按架构校验哈希并裁剪多余架构 |
+| `IFW-Enhance-Universal-SDK32-36-<version>.zip` | **Zygisk 模块 + Boot Guard** | **单包合一**：内置 `arm64-v8a` + `x86_64` 双架构加载器与 Boot Guard v1，安装时自动按架构校验哈希并裁剪多余架构 |
+| `IFW-Enhance-Manager-<version>.apk` *(UI 模板接入后)* / `IFW-Enhance-Manager-Core-<version>.zip` *(当前过渡期)* | **Manager App** | 与模块共享同一版本列车与 [`contracts/release-train.json`](./contracts/release-train.json) 契约锁；待独立 UI 现代化模板接入 `manager-app/` 后同一栏目自动切换产出正式 APK |
+| `release-manifest.json` & `SHA256SUMS` | **配对清单与校验** | 强制锁定双端 `git_head`、`versionCode`、`module_id` 与 `Guard v1` 契约一致 |
 
 > [!TIP]
 > 无需再单独刷入 Boot Guard 模块。若设备曾安装旧版双模块方案（`intent_readonly_guard` + `intent_startup_observer`），直接刷入单包即可自动保留 `state.bin` 并在下次重启后自动清理旧 `intent_readonly_guard`。
@@ -205,10 +208,11 @@ sudo -E python3 zygisk-module/packaging/build_universal_module.py --build-all
 # 产物输出：zygisk-module/dist/IFW-Enhance-Universal-SDK32-36-v0.8.zip + SHA256SUMS + build-receipt.json
 ```
 
-### 分支治理与隔离工作流（`ci-build` Nightly 与 `main` Stable）
-- **域隔离 CI**：[`module-ci.yml`](./.github/workflows/module-ci.yml)（`zygisk-module/`）、[`app-ci.yml`](./.github/workflows/app-ci.yml)（`manager-app/`）与 [`docs-ci.yml`](./.github/workflows/docs-ci.yml)（`docs/`）彼此独立，由 [`ci-gate.yml`](./.github/workflows/ci-gate.yml) 按变更路径按需调度并汇总为统一必选门禁 **`CI Gate`**。
-- **`ci-build`（Nightly 集成分支）**：向短生命分支（`feat/**`、`fix/**`、`chore/**`、`dev/**`、`ci/**`、`docs/**`）推送后，[`ci-build-automerge.yml`](./.github/workflows/ci-build-automerge.yml) 自动创建指向 `ci-build` 的 PR，待 `CI Gate` 全绿后自动 Squash 合并并清理源分支；[`release-nightly.yml`](./.github/workflows/release-nightly.yml) 随后自动交叉编译双架构单包并滚动更新 `nightly` Pre-release。
-- **`main`（受保护稳定发布分支）**：**严禁自动合并**（受 GitHub Ruleset 与工作流硬断言双重拦截），仅允许维护者人工审核合并 `ci-build → main` 后通过手动 `v*.*.*` Tag 或 `workflow_dispatch` 触发 [`release-main.yml`](./.github/workflows/release-main.yml) 执行 Draft-First 正式发布。
+### 分支治理、隔离构建与模块/App 同栏目同步发版
+- **域隔离 CI 与构建**：[`module-ci.yml`](./.github/workflows/module-ci.yml) / [`module-build.yml`](./.github/workflows/module-build.yml)（仅触及 `zygisk-module/`）与 [`app-ci.yml`](./.github/workflows/app-ci.yml) / [`app-build.yml`](./.github/workflows/app-build.yml)（仅触及 `manager-app/` 及独立签名密钥）目录与工作流彻底隔离；[`ci-gate.yml`](./.github/workflows/ci-gate.yml) 按路径按需调度并汇总为必选门禁 **`CI Gate`**。
+- **模块 + App 同栏目同步发布**：[`release-nightly.yml`](./.github/workflows/release-nightly.yml) 与 [`release-main.yml`](./.github/workflows/release-main.yml) 从同一提交并行调用 `module-build.yml` 与 `app-build.yml`，最终由 [`tools/assemble_paired_release.py`](./tools/assemble_paired_release.py) 对照 [`contracts/release-train.json`](./contracts/release-train.json) 强制校验双端提交哈希、`versionCode`、协议契约与 SHA-256 完全一致后，**合并发布于同一个 Release 栏目**（任一端失配即 fail-closed 阻断发版）。
+- **`ci-build`（Nightly 集成分支）**：向短生命分支（`feat/**`、`fix/**`、`chore/**`、`dev/**`、`ci/**`、`docs/**`）推送后，[`ci-build-automerge.yml`](./.github/workflows/ci-build-automerge.yml) 自动创建指向 `ci-build` 的 PR，待 `CI Gate` 全绿后自动 Squash 合并、清理源分支并派发 [`release-nightly.yml`](./.github/workflows/release-nightly.yml) 滚动更新 `nightly` Pre-release。
+- **`main`（受保护稳定发布分支）**：**严禁自动合并**（受 GitHub Ruleset 与工作流硬断言双重拦截），仅允许维护者人工审核合并 `ci-build → main` 后通过手动 `v*.*.*` Tag 或 `workflow_dispatch` 触发 [`release-main.yml`](./.github/workflows/release-main.yml) 执行 Draft-First 正式同步发布。
 
 ---
 
@@ -239,10 +243,11 @@ sudo -E python3 zygisk-module/packaging/build_universal_module.py --build-all
 | --- | --- | --- |
 | [使用指南与排障手册](./docs/zh/USER_GUIDE.md) | 用户 | 单包安装、旧版双模块平滑迁移、运行态核查与 `READ_ONLY_SAFE` 恢复流程 |
 | [架构与安全设计](./docs/zh/ARCHITECTURE.md) | 架构 / 开发者 | 动态 SDK 32–36 ART 门禁、认证 Companion IPC、Binder 同步路由与 Boot Guard 状态机 |
+| [前端架构契约与生命周期管理](./docs/zh/FRONTEND_CONTRACT.md) | 客户端 / UI 开发者 | R1/R2/A1/A2 实时与异步边界、生命周期与防杀后台恢复、五层解耦、M3E 视觉委托与 UI 稳定性不变量 |
 | [兼容性与验证边界](./docs/zh/COMPATIBILITY.md) | 用户 / 测试者 | API 32–37 适配矩阵、真实 `libart.so` ELF / VM / 真机实证边界与待测清单 |
 | [开发、构建与测试手册](./docs/zh/DEVELOPMENT.md) | 贡献者 / 维护者 | 工具链基线、宿主机 CI 命令、全量双架构单包构建与文档/隐私门禁 |
 | [演进路线图](./docs/zh/ROADMAP.md) | 全部读者 | 已完成里程碑与 P0–P2 后续优先级规划（联动 [Next-Gen 架构蓝图](./NEXT-GEN-ARCHITECTURE.md)） |
-| [接口契约目录](./contracts/) | 客户端 / 协议开发者 | [Guard v1 Schema](./contracts/guard-protocol-v1.schema.json) · [Manager 状态协议](./contracts/manager-status-contract.md) · [Companion IPC](./contracts/companion-ipc-protocol.md) · [IFW XML 规范](./contracts/ifw-xml-contract.md) |
+| [接口契约目录](./contracts/) | 客户端 / 协议开发者 | [Guard v1 Schema](./contracts/guard-protocol-v1.schema.json) · [Manager 状态协议](./contracts/manager-status-contract.md) · [前端契约](./contracts/frontend-architecture-contract.md) · [Companion IPC](./contracts/companion-ipc-protocol.md) · [IFW XML 规范](./contracts/ifw-xml-contract.md) |
 | [变更日志](./CHANGELOG.md) | 全部读者 | `v0.8-universal`、`v0.7-pjz110-scoped` 与上游 `v22TIW` 演进记录 |
 | [第三方开源许可声明](./THIRD_PARTY_NOTICES.md) | 法务 / 审计 | 上游 GPL-3.0 与 MIT 组件归属及修改说明 |
 

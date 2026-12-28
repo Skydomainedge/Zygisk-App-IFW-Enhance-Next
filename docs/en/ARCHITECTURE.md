@@ -74,3 +74,10 @@ During `preServerSpecialize`, even with `euid == 0`, the process still executes 
 
 - **On-Disk Format** (see [`contracts/guard-protocol-v1.schema.json`](../../contracts/guard-protocol-v1.schema.json)): Fixed 4912-byte `Envelope` (4880-byte `State` + 32-byte SHA-256), guarded by `flock` and atomic `renameat + fsync`, rejecting symlinks, hardlinks, FIFOs, truncation, and loose permissions.
 - **Anti-Replay & Zero-`awk` Observation**: Tracks up to 128 unique `boot_id`s to prevent rollback replay; `service.sh` extracts `system_server` PID using pure POSIX `sh` `while read`, avoiding missing-`awk` failures on Android 12–14 ROMs.
+
+---
+
+## 6. Manager App Frontend Architecture & Lifecycle Contract (`manager-app/`)
+
+- Frontend architecture and lifecycle invariants are governed by [`contracts/frontend-architecture-contract.md`](../../contracts/frontend-architecture-contract.md) and the machine-readable [`contracts/frontend-lifecycle-spec.json`](../../contracts/frontend-lifecycle-spec.json); see the dedicated guide [Frontend Architecture Contract & Lifecycle Management](./FRONTEND_CONTRACT.md).
+- Key invariants include delegating visual styling tokens to the external M3E template repository, the 4-tier concurrency model (R1 frame-sync draft toggles / R2 event-driven live probes / A1 cancellable async / A2 application-scoped non-cancellable atomic commits), zero-flicker refresh state machines with OEM SAF process-death survival, 5-layer downward-only decoupling (zero `zygisk-module/` imports, headless core protocol), and runtime UI stability guards.

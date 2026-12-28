@@ -12,12 +12,12 @@ on:
         default: ''
         type: string
       version_code:
-        description: 'Numeric module.prop versionCode (e.g. 800)'
+        description: 'Unified numeric versionCode shared by Module & App (e.g. 800)'
         required: false
         default: '800'
         type: string
       publish:
-        description: 'Create GitHub Release from main (default false = dry-run artifact only)'
+        description: 'Create Draft-First GitHub Release from main (default false = dry-run artifact only)'
         required: false
         default: false
         type: boolean
@@ -31,6 +31,11 @@ on:
         required: false
         default: false
         type: boolean
+      allow_core_only_app:
+        description: 'Transitional pre-UI opt-in: allow Manager Core SDK Bundle when manager-app/gradlew is not yet present (ignored once APK project exists)'
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: write
@@ -40,18 +45,26 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  stable-release:
-    name: Build, Verify & Release from main (Manual Only)
+  prepare:
+    name: Validate main Provenance & Unified Version Train
     if: github.repository == 'Skydomainedge/Zygisk-App-IFW-Enhance-Next'
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 10
+    outputs:
+      tag: ${{ steps.meta.outputs.tag }}
+      head_sha: ${{ steps.meta.outputs.head_sha }}
+      version_code: ${{ steps.meta.outputs.version_code }}
+      publish: ${{ steps.meta.outputs.publish }}
+      draft: ${{ steps.meta.outputs.draft }}
+      prerelease: ${{ steps.meta.outputs.prerelease }}
+      allow_core_only_app: ${{ steps.meta.outputs.allow_core_only_app }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
         with:
           fetch-depth: 0
 
-      - name: Validate main branch provenance & release parameters
+      - name: Validate main provenance, semver tag & docs gates
         id: meta
         env:
           GH_TOKEN: ${{ github.token }}
@@ -62,12 +75,15 @@ jobs:
           INPUT_PUBLISH: ${{ inputs.publish }}
           INPUT_DRAFT: ${{ inputs.draft }}
           INPUT_PRERELEASE: ${{ inputs.prerelease }}
+          INPUT_ALLOW_CORE: ${{ inputs.allow_core_only_app }}
           REPO: ${{ github.repository }}
         shell: bash
         run: |
           set -euo pipefail
+          python3 tools/verify_docs.py
+          python3 tools/test_paired_release.py
           python3 - <<'PY'
-          import json, os, re, subprocess, sys
+          import os, re, subprocess, sys
 
           event = os.environ['EVENT_NAME']
           ref = os.environ['REF_NAME']
@@ -98,6 +114,7 @@ jobs:
               sys.exit(f"ERROR: Invalid version_code: {vcode_raw!r}")
 
           prerelease = (os.environ['INPUT_PRERELEASE'].lower() == 'true') or ('-' in tag)
+          allow_core = os.environ.get('INPUT_ALLOW_CORE', 'false').lower() == 'true'
 
           if publish:
               existing = subprocess.run(
@@ -114,99 +131,107 @@ jobs:
               f.write(f"publish={'true' if publish else 'false'}\n")
               f.write(f"draft={'true' if draft else 'false'}\n")
               f.write(f"prerelease={'true' if prerelease else 'false'}\n")
-          print(f"Validated main release: tag={tag}, sha={head_sha}, publish={publish}, draft={draft}, prerelease={prerelease}")
+              f.write(f"allow_core_only_app={'true' if allow_core else 'false'}\n")
+          print(
+              f"Validated main paired release: tag={tag}, sha={head_sha}, publish={publish}, "
+              f"draft={draft}, prerelease={prerelease}, allow_core_only_app={allow_core}"
+          )
           PY
 
-      - name: Install Clang & LLVM
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y clang lld llvm
+  build-module:
+    needs: prepare
+    uses: ./.github/workflows/module-build.yml
+    with:
+      ref: ${{ needs.prepare.outputs.head_sha }}
+      version_label: ${{ needs.prepare.outputs.tag }}
+      version_code: ${{ needs.prepare.outputs.version_code }}
+      artifact_name: module-stable-bundle
 
-      - name: Setup JDK 21
-        uses: actions/setup-java@v6
+  build-app:
+    needs: prepare
+    uses: ./.github/workflows/app-build.yml
+    with:
+      ref: ${{ needs.prepare.outputs.head_sha }}
+      version_label: ${{ needs.prepare.outputs.tag }}
+      version_code: ${{ needs.prepare.outputs.version_code }}
+      channel: stable
+      artifact_name: app-stable-bundle
+    secrets:
+      SIGNING_KEYSTORE_BASE64: ${{ secrets.SIGNING_KEYSTORE_BASE64 }}
+      SIGNING_STORE_PASSWORD: ${{ secrets.SIGNING_STORE_PASSWORD }}
+      SIGNING_KEY_ALIAS: ${{ secrets.SIGNING_KEY_ALIAS }}
+      SIGNING_KEY_PASSWORD: ${{ secrets.SIGNING_KEY_PASSWORD }}
+      SIGNING_CERT_SHA256: ${{ secrets.SIGNING_CERT_SHA256 }}
+
+  publish-release:
+    name: Verify Pairing & Publish Synchronized Stable Release (main)
+    needs: [ prepare, build-module, build-app ]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout locked commit
+        uses: actions/checkout@v7
         with:
-          java-version: "21"
-          distribution: "temurin"
+          ref: ${{ needs.prepare.outputs.head_sha }}
 
-      - name: Install Android SDK 36, Build-Tools 36.0.0 & NDK r27d
+      - name: Download Module bundle
+        uses: actions/download-artifact@v8
+        with:
+          name: module-stable-bundle
+          path: ${{ runner.temp }}/paired-in/module
+
+      - name: Download Manager App bundle
+        uses: actions/download-artifact@v8
+        with:
+          name: app-stable-bundle
+          path: ${{ runner.temp }}/paired-in/app
+
+      - name: Verify Module + App pairing lock & assemble unified Stable release
+        env:
+          ALLOW_CORE: ${{ needs.prepare.outputs.allow_core_only_app }}
         shell: bash
         run: |
           set -euo pipefail
-          SDK="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-/usr/local/lib/android/sdk}}"
-          yes | "$SDK/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$SDK" --licenses >/dev/null || true
-          "$SDK/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$SDK" \
-            "platforms;android-36" \
-            "build-tools;36.0.0" \
-            "ndk;27.3.13750724"
-          echo "ANDROID_SDK_ROOT=$SDK" >> "$GITHUB_ENV"
-          echo "ANDROID_NDK_HOME=$SDK/ndk/27.3.13750724" >> "$GITHUB_ENV"
+          EXTRA_FLAGS=()
+          if [[ "$ALLOW_CORE" == "true" ]]; then
+            EXTRA_FLAGS+=(--allow-core-only-app)
+          fi
+          python3 tools/assemble_paired_release.py \
+            --module-dir "$RUNNER_TEMP/paired-in/module" \
+            --app-dir "$RUNNER_TEMP/paired-in/app" \
+            --out-dir "$RUNNER_TEMP/paired-out" \
+            --channel stable \
+            --release-tag "${{ needs.prepare.outputs.tag }}" \
+            --expected-sha "${{ needs.prepare.outputs.head_sha }}" \
+            --expected-label "${{ needs.prepare.outputs.tag }}" \
+            --expected-version-code "${{ needs.prepare.outputs.version_code }}" \
+            "${EXTRA_FLAGS[@]}"
 
-      - name: Fetch hash-pinned androidx.annotation 1.9.1 JAR
-        shell: bash
-        run: |
-          set -euo pipefail
-          JAR_PATH="$RUNNER_TEMP/annotation-jvm-1.9.1.jar"
-          curl -fsSL "https://dl.google.com/dl/android/maven2/androidx/annotation/annotation-jvm/1.9.1/annotation-jvm-1.9.1.jar" -o "$JAR_PATH"
-          echo "1e343917ebf27ba96fe4dc52b1cad7fd32b738fbc6355bb6cd5b3b305d7212d0  $JAR_PATH" | sha256sum -c -
-          echo "ANDROID_ANNOTATION_JAR=$JAR_PATH" >> "$GITHUB_ENV"
-
-      - name: Run full release verification & dual-ABI Fat Module build
-        shell: bash
-        run: |
-          set -euo pipefail
-          python3 tools/verify_docs.py
-          python3 manager-app/core-protocol/test-manager-protocol.py
-          python3 manager-app/backup-migration/build.py
-          sudo -E env \
-            "PATH=$PATH" \
-            "JAVA_HOME=$JAVA_HOME" \
-            "ANDROID_SDK_ROOT=$ANDROID_SDK_ROOT" \
-            "ANDROID_NDK_HOME=$ANDROID_NDK_HOME" \
-            "ANDROID_ANNOTATION_JAR=$ANDROID_ANNOTATION_JAR" \
-            python3 zygisk-module/packaging/build_universal_module.py \
-              --build-all \
-              --out-dir "$RUNNER_TEMP/release-dist" \
-              --version-label "${{ steps.meta.outputs.tag }}" \
-              --version-code "${{ steps.meta.outputs.version_code }}"
-
-      - name: Upload Release Workflow Artifact
+      - name: Upload Unified Paired Release Artifact
         uses: actions/upload-artifact@v7
         with:
-          name: IFW-Enhance-Universal-SDK32-36-${{ steps.meta.outputs.tag }}
-          path: ${{ runner.temp }}/release-dist/*
+          name: IFW-Enhance-Next-Paired-${{ needs.prepare.outputs.tag }}
+          path: |
+            ${{ runner.temp }}/paired-out/*
+            !${{ runner.temp }}/paired-out/release-files.txt
           retention-days: 30
 
-      - name: Create Draft-First Stable GitHub Release
-        if: steps.meta.outputs.publish == 'true'
+      - name: Create Draft-First Synchronized Stable GitHub Release
+        if: needs.prepare.outputs.publish == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
-          TAG: ${{ steps.meta.outputs.tag }}
-          HEAD_SHA: ${{ steps.meta.outputs.head_sha }}
-          IS_DRAFT: ${{ steps.meta.outputs.draft }}
-          IS_PRE: ${{ steps.meta.outputs.prerelease }}
+          TAG: ${{ needs.prepare.outputs.tag }}
+          HEAD_SHA: ${{ needs.prepare.outputs.head_sha }}
+          IS_DRAFT: ${{ needs.prepare.outputs.draft }}
+          IS_PRE: ${{ needs.prepare.outputs.prerelease }}
         shell: bash
         run: |
           set -euo pipefail
-          DIST="$RUNNER_TEMP/release-dist"
-          NOTES="$RUNNER_TEMP/release-notes.md"
-          {
-            echo "## IFW Enhance Next — $TAG"
-            echo ""
-            echo "- Verified commit on \`main\`: \`$HEAD_SHA\`"
-            echo "- Artifact: \`IFW-Enhance-Universal-SDK32-36-$TAG.zip\` (Unified single-package Fat Module: \`arm64-v8a\` + \`x86_64\`, SDK 32–36 + built-in Boot Guard v1)"
-            echo ""
-            echo "### SHA256SUMS"
-            echo '```text'
-            cat "$DIST/SHA256SUMS"
-            echo '```'
-          } > "$NOTES"
-
-          FLAGS=(--repo "$REPO" --target "$HEAD_SHA" --title "IFW Enhance Next $TAG" --notes-file "$NOTES")
+          OUT="$RUNNER_TEMP/paired-out"
+          mapfile -t ASSETS < "$OUT/release-files.txt"
+          FLAGS=(--repo "$REPO" --target "$HEAD_SHA" --title "IFW Enhance Next $TAG" --notes-file "$OUT/release-notes.md")
           if [[ "$IS_DRAFT" == "true" ]]; then FLAGS+=(--draft); fi
           if [[ "$IS_PRE" == "true" ]]; then FLAGS+=(--prerelease); fi
 
-          gh release create "$TAG" "${FLAGS[@]}" \
-            "$DIST/IFW-Enhance-Universal-SDK32-36-$TAG.zip" \
-            "$DIST/build-receipt.json" \
-            "$DIST/SHA256SUMS"
+          gh release create "$TAG" "${FLAGS[@]}" "${ASSETS[@]}"

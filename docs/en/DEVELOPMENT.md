@@ -25,8 +25,10 @@ All scripts resolve tools from standard environment variables with zero personal
 These commands map directly to [`docs-ci.yml`](../../.github/workflows/docs-ci.yml), [`module-ci.yml`](../../.github/workflows/module-ci.yml), and [`app-ci.yml`](../../.github/workflows/app-ci.yml) (orchestrated by [`ci-gate.yml`](../../.github/workflows/ci-gate.yml)):
 
 ```sh
-# 1. Docs CI: bilingual 1:1 mirror & relative link check
+# 1. Docs CI: bilingual 1:1 mirror, link check, paired co-release & frontend contract verifiers
 python3 tools/verify_docs.py
+python3 tools/test_paired_release.py
+python3 tools/test_frontend_contract.py
 
 # 2. Module CI: Zygisk module & Boot Guard host tests (isolated from manager-app)
 sudo -E python3 zygisk-module/boot-guard/build_c.py --host-only
@@ -37,9 +39,10 @@ sudo -E python3 zygisk-module/loader/rebuild-loader.py --host-only
 bash zygisk-module/native-policy/run-tests.sh
 python3 zygisk-module/transport-redesign/run.py
 
-# 3. App CI: Manager App core protocol (89+14 checks) & StrictBackup (25 fixtures, zero module deps)
+# 3. App CI: Manager App core protocol (89+14 checks), StrictBackup (25 fixtures) & packager self-check
 python3 manager-app/core-protocol/test-manager-protocol.py --host-only
 python3 manager-app/backup-migration/build.py --host-only
+python3 manager-app/packaging/build_app_release.py --host-only --out-dir /tmp/app-ci-dist
 ```
 
 To test the dynamic ART resolver offline against an extracted `libart.so` binary:
@@ -71,14 +74,19 @@ This executes end-to-end:
 
 ---
 
-## 4. Branch Governance & Release Pipelines (`ci-build` Nightly vs `main` Stable)
+## 4. Branch Governance & Synchronized Module + App Co-Release (`ci-build` Nightly vs `main` Stable)
 
-- **Short-lived Branches → `ci-build` Automation**: Pushing `feat/**`, `fix/**`, `chore/**`, `dev/**`, `ci/**`, or `docs/**` triggers [`ci-build-automerge.yml`](../../.github/workflows/ci-build-automerge.yml) to open a PR against `ci-build` and automatically squash-merge + delete the branch once `CI Gate` passes; [`release-nightly.yml`](../../.github/workflows/release-nightly.yml) builds and updates the rolling `nightly` Pre-release.
-- **`main` Stable Branch (No Auto-Merge)**: Protected by GitHub Ruleset (no force push, no deletion, PR + `CI Gate` required). Maintainers manually merge `ci-build → main`, then cut a `v*.*.*` tag (or manually dispatch [`release-main.yml`](../../.github/workflows/release-main.yml) on `main`) for Draft-First stable releases.
+- **Single Pairing Contract**: [`contracts/release-train.json`](../../contracts/release-train.json) locks the cross-domain `module_id`, `guard_protocol_version`, SDK range, and handshake constants; `zygisk-module/packaging/build_universal_module.py` and `manager-app/packaging/build_app_release.py` read only this contract with zero cross-directory imports.
+- **Isolated Reusable Build Workflows**:
+  - [`module-build.yml`](../../.github/workflows/module-build.yml): builds only `zygisk-module/` into the dual-ABI Fat Module ZIP + `module-receipt.json` (zero access to app source or APK signing secrets);
+  - [`app-build.yml`](../../.github/workflows/app-build.yml): builds only `manager-app/` + `app-receipt.json` (currently emits the version-locked `IFW-Enhance-Manager-Core-*.zip`; automatically switches to building & verifying 16 KB-aligned signed `IFW-Enhance-Manager-*.apk` once `manager-app/gradlew` lands).
+- **Mandatory Paired Co-Publishing**: Both [`release-nightly.yml`](../../.github/workflows/release-nightly.yml) and [`release-main.yml`](../../.github/workflows/release-main.yml) invoke `module-build.yml` and `app-build.yml` in parallel on the exact same commit SHA, then run [`tools/assemble_paired_release.py`](../../tools/assemble_paired_release.py) to assert matching `git_head`, `version_label`, `version_code`, `pairing_contract`, and artifact SHA-256 digests before publishing **both components together inside one GitHub Release** with a unified `release-manifest.json` and `SHA256SUMS`.
+- **Short-lived Branches → `ci-build` Automation**: Pushing `feat/**`, `fix/**`, `chore/**`, `dev/**`, `ci/**`, or `docs/**` triggers [`ci-build-automerge.yml`](../../.github/workflows/ci-build-automerge.yml) to open a PR against `ci-build`, automatically squash-merge + delete the branch once `CI Gate` passes, and dispatch [`release-nightly.yml`](../../.github/workflows/release-nightly.yml) to update the rolling paired `nightly` Pre-release.
+- **`main` Stable Branch (No Auto-Merge)**: Protected by GitHub Ruleset (no force push, no deletion, PR + `CI Gate` required). Maintainers manually merge `ci-build → main`, then cut a `v*.*.*` tag (or manually dispatch [`release-main.yml`](../../.github/workflows/release-main.yml) on `main`) for Draft-First synchronized stable releases (fails closed without an APK unless `allow_core_only_app=true` is explicitly selected during the pre-UI phase).
 
 ---
 
-## 4. Pre-Commit Hygiene & Documentation Rules
+## 5. Pre-Commit Hygiene & Documentation Rules
 
 - `.gitignore` blocks all build outputs (`dist/`, `build/`, `c-evidence*/`, `LATEST*.json`) and sensitive files (`*.jks`, `*.p12`, `*.keystore`, `*.key`, `*password*`, `sensitive-*/`, `TigerInTheWall_backup_*.json`).
 - Keep `docs/zh/` and `docs/en/` mirrored 1:1 and verify `python3 tools/verify_docs.py` exits `0`.
