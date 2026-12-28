@@ -6,6 +6,13 @@
 
 ## [Unreleased]
 
+### Synchronized Module + App Co-Release Pipeline
+- **模块与管理客户端同栏目同步发布（防用户侧版本混乱）**：
+  - 新增唯一跨领域发版契约 [`contracts/release-train.json`](./contracts/release-train.json)，锁定双端 `module_id`、`guard_protocol_version`、SDK 范围与握手协议常量；
+  - 将发版编译彻底解耦为互不混杂的可复用工作流 [`module-build.yml`](./.github/workflows/module-build.yml)（仅构建 `zygisk-module/`）与 [`app-build.yml`](./.github/workflows/app-build.yml)（仅构建 `manager-app/` + 独占签名密钥，并内置 [`manager-app/packaging/build_app_release.py`](./manager-app/packaging/build_app_release.py) 自动探测 UI Gradle APK 或过渡期核心 SDK Bundle）；
+  - 新增 fail-closed 配对校验合装器 [`tools/assemble_paired_release.py`](./tools/assemble_paired_release.py) 及 11 项单测 [`tools/test_paired_release.py`](./tools/test_paired_release.py)，在 [`release-nightly.yml`](./.github/workflows/release-nightly.yml) 与 [`release-main.yml`](./.github/workflows/release-main.yml) 发布前强校验双端 `git_head`、`version_label`、`version_code`、契约与 SHA-256 完全一致，并在**同一 GitHub Release 栏目**同步发布模块、客户端、统一 `release-manifest.json` 与统一 `SHA256SUMS`。
+  - 修复 `ci-build-automerge.yml` 通过 `GITHUB_TOKEN` 自动合入 `ci-build` 后无法触发 `push` 事件的边界：合入后自动通过 `workflow_dispatch` 派发同步 Nightly 构建，并在 `release-nightly.yml` 中增加 `workflow_run` 与 Commit SHA 去重保护。
+
 ### Monorepo Workspace Isolation & CI/CD Branch Governance
 - **严格隔离模块域与客户端域目录与工作流**：
   - 系统侧组件统一收拢至 [`zygisk-module/`](./zygisk-module/README.md)（`boot-guard`、`boot-chain`、`hideapi`、`loader`、`native-policy`、`transport-redesign`、`packaging`）；

@@ -9,7 +9,7 @@ permissions:
 
 jobs:
   app-core-tests:
-    name: Manager App Core Protocol & Backup Tests
+    name: Manager App Core Protocol, Backup & Packager Host Tests
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -27,3 +27,6 @@ jobs:
 
       - name: Strict JSON backup migration host fixtures (25 cases)
         run: python3 manager-app/backup-migration/build.py --host-only
+
+      - name: Manager App release packager host verification
+        run: python3 manager-app/packaging/build_app_release.py --host-only --out-dir "$RUNNER_TEMP/app-ci-dist"

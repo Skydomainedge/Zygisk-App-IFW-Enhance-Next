@@ -14,6 +14,7 @@ permissions:
   contents: write
   pull-requests: write
   checks: read
+  actions: write
 
 concurrency:
   group: auto-pr-ci-build-${{ github.ref }}
@@ -27,14 +28,14 @@ jobs:
       github.ref_name != 'master' &&
       github.ref_name != 'ci-build'
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 12
     steps:
       - name: Checkout
         uses: actions/checkout@v7
         with:
           fetch-depth: 0
 
-      - name: Create or update PR targeting ci-build and enable auto-merge
+      - name: Create or update PR targeting ci-build, enable auto-merge & trigger Nightly on merge
         env:
           GH_TOKEN: ${{ github.token }}
           HEAD_BRANCH: ${{ github.ref_name }}
@@ -55,7 +56,6 @@ jobs:
             exit 1
           fi
 
-          # Ensure ci-build exists and branch has commits ahead of ci-build
           if ! git rev-parse --verify "origin/$BASE_BRANCH" >/dev/null 2>&1; then
             echo "::error::Target integration branch origin/$BASE_BRANCH does not exist."
             exit 1
@@ -69,7 +69,7 @@ jobs:
           EXISTING_PR=$(gh pr list --repo "$REPO" --base "$BASE_BRANCH" --head "$HEAD_BRANCH" --state open --json number --jq '.[0].number // empty')
           if [[ -z "$EXISTING_PR" ]]; then
             COMMIT_SUBJECT=$(git log -1 --pretty=%s)
-            PR_BODY=$(printf 'Automated short-lived branch integration PR targeting `ci-build` (Nightly channel).\n\n- Source branch: `%s` (`%s`)\n- Target branch: `ci-build` (**`main` is never auto-merged**)\n- Merge policy: Squash & delete source branch automatically once `CI Gate` passes.\n' "$HEAD_BRANCH" "$HEAD_SHA")
+            PR_BODY=$(printf 'Automated short-lived branch integration PR targeting `ci-build` (Nightly channel).\n\n- Source branch: `%s` (`%s`)\n- Target branch: `ci-build` (**`main` is never auto-merged**)\n- Merge policy: Squash & delete source branch automatically once `CI Gate` passes, then trigger synchronized Module + App Nightly Pre-release.\n' "$HEAD_BRANCH" "$HEAD_SHA")
             PR_URL=$(gh pr create \
               --repo "$REPO" \
               --base "$BASE_BRANCH" \
@@ -83,25 +83,52 @@ jobs:
             echo "Reusing open PR #$PR_NUM targeting $BASE_BRANCH"
           fi
 
-          # Verify PR base is strictly ci-build before enabling auto-merge
           ACTUAL_BASE=$(gh pr view "$PR_NUM" --repo "$REPO" --json baseRefName --jq '.baseRefName')
           if [[ "$ACTUAL_BASE" != "ci-build" ]]; then
             echo "::error::Safety abort: PR #$PR_NUM base is $ACTUAL_BASE (expected ci-build)"
             exit 1
           fi
 
-          # Enable native GitHub auto-merge (waits for required CI Gate check on ci-build)
           if gh pr merge "$PR_NUM" --repo "$REPO" --auto --squash --delete-branch; then
             echo "Enabled native auto-merge (squash + delete branch) on PR #$PR_NUM -> ci-build"
           else
-            echo "Native --auto returned non-zero (PR may already be clean/mergeable); verifying CI Gate before merge..."
+            echo "Native --auto returned non-zero (PR may already be clean/mergeable); checking CI Gate..."
             GATE_STATE=$(gh api "repos/$REPO/commits/$HEAD_SHA/check-runs" --jq '[.check_runs[] | select(.name=="CI Gate") | .conclusion] | last // "pending"')
             echo "CI Gate conclusion for $HEAD_SHA: $GATE_STATE"
             if [[ "$GATE_STATE" == "success" ]]; then
               gh pr merge "$PR_NUM" --repo "$REPO" --squash --delete-branch
               echo "Merged clean PR #$PR_NUM -> ci-build and deleted $HEAD_BRANCH"
             else
-              echo "CI Gate not yet green ($GATE_STATE); PR #$PR_NUM remains open awaiting CI Gate."
-              exit 1
+              echo "PR #$PR_NUM remains open awaiting CI Gate ($GATE_STATE)."
+              exit 0
             fi
+          fi
+
+          # Wait briefly for auto-merge to complete, then dispatch synchronized Nightly Release
+          # (GITHUB_TOKEN merges do not emit `push` events, whereas `workflow_dispatch` is explicitly allowed).
+          MERGED="false"
+          for i in $(seq 1 36); do
+            PR_STATE=$(gh pr view "$PR_NUM" --repo "$REPO" --json state --jq '.state')
+            if [[ "$PR_STATE" == "MERGED" ]]; then
+              MERGED="true"
+              break
+            fi
+            if [[ "$PR_STATE" == "CLOSED" ]]; then
+              echo "PR #$PR_NUM closed without merge; skipping Nightly dispatch."
+              exit 0
+            fi
+            GATE_STATE=$(gh api "repos/$REPO/commits/$HEAD_SHA/check-runs" --jq '[.check_runs[] | select(.name=="CI Gate") | .conclusion] | last // "pending"')
+            if [[ "$GATE_STATE" == "failure" || "$GATE_STATE" == "cancelled" || "$GATE_STATE" == "timed_out" ]]; then
+              echo "CI Gate finished with $GATE_STATE; PR #$PR_NUM remains open for fixes."
+              exit 0
+            fi
+            sleep 10
+          done
+
+          if [[ "$MERGED" == "true" ]]; then
+            echo "PR #$PR_NUM merged into ci-build; dispatching synchronized Nightly Release..."
+            gh workflow run release-nightly.yml --repo "$REPO" --ref ci-build
+            echo "Dispatched release-nightly.yml on ref ci-build."
+          else
+            echo "Timed out waiting for PR #$PR_NUM auto-merge; daily schedule or workflow_run will publish once merged."
           fi

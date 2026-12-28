@@ -25,8 +25,9 @@
 以下全部命令分别对应独立工作流 [`docs-ci.yml`](../../.github/workflows/docs-ci.yml)、[`module-ci.yml`](../../.github/workflows/module-ci.yml) 与 [`app-ci.yml`](../../.github/workflows/app-ci.yml)（由 [`ci-gate.yml`](../../.github/workflows/ci-gate.yml) 统一调度）：
 
 ```sh
-# 1. Docs CI：文档双语 1:1 镜像与全仓相对链接校验
+# 1. Docs CI：文档双语 1:1 镜像、链接校验与同步发版配对校验器单测（11 项）
 python3 tools/verify_docs.py
+python3 tools/test_paired_release.py
 
 # 2. Module CI：Zygisk 模块与 Boot Guard 宿主机测试（与 manager-app 完全隔离）
 sudo -E python3 zygisk-module/boot-guard/build_c.py --host-only
@@ -37,9 +38,10 @@ sudo -E python3 zygisk-module/loader/rebuild-loader.py --host-only
 bash zygisk-module/native-policy/run-tests.sh
 python3 zygisk-module/transport-redesign/run.py
 
-# 3. App CI：Manager App 核心协议（89+14 项）与严格 JSON 备份校验器（25 项，零模块依赖）
+# 3. App CI：Manager App 核心协议（89+14 项）、严格 JSON 备份（25 项）与独立打包器自测
 python3 manager-app/core-protocol/test-manager-protocol.py --host-only
 python3 manager-app/backup-migration/build.py --host-only
+python3 manager-app/packaging/build_app_release.py --host-only --out-dir /tmp/app-ci-dist
 ```
 
 若本机备有离线提取的 `libart.so` 样本，还可直接对动态解析器做真实 ELF64 校验：
@@ -71,14 +73,19 @@ sudo -E python3 zygisk-module/packaging/build_universal_module.py --build-all
 
 ---
 
-## 4. 分支治理与发版流水线（`ci-build` Nightly vs `main` Stable）
+## 4. 分支治理与模块/App 同栏目同步发版（`ci-build` Nightly vs `main` Stable）
 
-- **短生命开发分支 → `ci-build` 自动集成**：推送 `feat/**`、`fix/**`、`chore/**`、`dev/**`、`ci/**`、`docs/**` 时，[`ci-build-automerge.yml`](../../.github/workflows/ci-build-automerge.yml) 自动开启指向 `ci-build` 的 PR 并启用 Squash 自动合并与分支自动清理；合入后由 [`release-nightly.yml`](../../.github/workflows/release-nightly.yml) 自动交叉编译并更新滚动 `nightly` Pre-release。
-- **`main` 稳定发布分支（严禁自动合并）**：受 GitHub Ruleset 保护（禁止强推、禁止删除、必须经由 PR 且 `CI Gate` 通过），仅由维护者人工合入 `ci-build → main`，并通过推送 `v*.*.*` Tag 或在 `main` 上手动触发 [`release-main.yml`](../../.github/workflows/release-main.yml) 生成 Draft-First 正式 Release。
+- **唯一配对契约源**：[`contracts/release-train.json`](../../contracts/release-train.json) 锁定跨领域 `module_id`、`guard_protocol_version`、SDK 范围与握手常量；`zygisk-module/packaging/build_universal_module.py` 与 `manager-app/packaging/build_app_release.py` 仅读取该契约，彼此目录零交叉引用。
+- **域隔离可复用构建工作流**：
+  - [`module-build.yml`](../../.github/workflows/module-build.yml)：仅构建 `zygisk-module/` 双架构 Fat Module ZIP 与 `module-receipt.json`（不接触签名密钥与客户端源码）；
+  - [`app-build.yml`](../../.github/workflows/app-build.yml)：仅构建 `manager-app/` 与 `app-receipt.json`（在 UI 模板合入前自动产出版本锁定的 `IFW-Enhance-Manager-Core-*.zip`，待 `manager-app/gradlew` 就绪后自动切换构建并校验 16 KB 对齐与签名 APK `IFW-Enhance-Manager-*.apk`）。
+- **强制同栏目配对合装**：[`release-nightly.yml`](../../.github/workflows/release-nightly.yml) 与 [`release-main.yml`](../../.github/workflows/release-main.yml) 从同一提交并行调度上述两个构建工作流，最后由 [`tools/assemble_paired_release.py`](../../tools/assemble_paired_release.py) 强校验双端 `git_head`、`version_label`、`version_code`、`pairing_contract` 与磁盘 SHA-256 完全一致后，生成统一 `release-manifest.json`、`SHA256SUMS` 与双端对照 Release Notes，**在同一 GitHub Release 栏目同步发布**。
+- **短生命分支 → `ci-build` 自动集成**：推送 `feat/**`、`fix/**`、`chore/**`、`dev/**`、`ci/**`、`docs/**` 时，[`ci-build-automerge.yml`](../../.github/workflows/ci-build-automerge.yml) 自动开启指向 `ci-build` 的 PR，待 `CI Gate` 全绿后自动 Squash 合并、删除分支并派发 [`release-nightly.yml`](../../.github/workflows/release-nightly.yml) 更新滚动 `nightly` Pre-release。
+- **`main` 稳定发布分支（严禁自动合并）**：受 GitHub Ruleset 保护（禁止强推、禁止删除、必须经由 PR 且 `CI Gate` 通过），仅由维护者人工合入 `ci-build → main`，并通过推送 `v*.*.*` Tag 或在 `main` 上手动触发 [`release-main.yml`](../../.github/workflows/release-main.yml) 生成 Draft-First 正式同步 Release（UI 模板尚未合入前默认 fail-closed 拦截无 APK 正式发布，需维护者显式勾选 `allow_core_only_app=true` 方可生成过渡期 Draft）。
 
 ---
 
-## 4. 提交前安全与卫生门禁
+## 5. 提交前安全与卫生门禁
 
 - `.gitignore` 默认拦截全部构建产物（`dist/`、`build/`、`c-evidence*/`、`LATEST*.json`）及敏感文件（`*.jks`、`*.p12`、`*.keystore`、`*.key`、`*password*`、`sensitive-*/`、`TigerInTheWall_backup_*.json`）。
 - 修改文档后必须同步更新 `docs/zh/` 与 `docs/en/` 对应镜像，并确保 `python3 tools/verify_docs.py` 返回退出码 `0`。

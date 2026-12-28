@@ -1,0 +1,24 @@
+{
+  "schema": 1,
+  "train": {
+    "base_version": "0.8.0",
+    "base_version_code": 800
+  },
+  "pairing_contract": {
+    "module_id": "intent_startup_observer",
+    "guard_protocol_version": 1,
+    "min_sdk": 32,
+    "target_sdk": 36,
+    "supported_abis": [
+      "arm64-v8a",
+      "x86_64"
+    ],
+    "pms_handshake_action": "android.intent.action.PROCESS_TEXT",
+    "pms_handshake_mime": "text/tigerinthewall"
+  },
+  "artifacts": {
+    "module_prefix": "IFW-Enhance-Universal-SDK32-36",
+    "app_apk_prefix": "IFW-Enhance-Manager",
+    "app_core_prefix": "IFW-Enhance-Manager-Core"
+  }
+}
