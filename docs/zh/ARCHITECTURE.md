@@ -80,5 +80,5 @@
 
 ## 6. 管理客户端前端架构与生命周期契约（`manager-app/`）
 
-- 前端 UI 与生命周期治理严格受 [`contracts/frontend-architecture-contract.md`](../../contracts/frontend-architecture-contract.md) 及机器可读预算 [`contracts/frontend-lifecycle-spec.json`](../../contracts/frontend-lifecycle-spec.json) 约束，详见双语专题手册 [前端设计契约与生命周期管理](./FRONTEND_CONTRACT.md)。
-- 核心红线包括：四级并发边界（R1 帧级草稿同步 / R2 事件驱动准实时 / A1 可取消异步 / A2 应用级不可中断原子写事务）、无闪烁状态机与 OEM SAF 进程被杀恢复、五层单向解耦（零 `zygisk-module/` 反向依赖、核心层无头化）以及 Monet 与安全语义色锁定。
+- 前端架构与生命周期治理严格受 [`contracts/frontend-architecture-contract.md`](../../contracts/frontend-architecture-contract.md) 及机器可读预算 [`contracts/frontend-lifecycle-spec.json`](../../contracts/frontend-lifecycle-spec.json) 约束，详见双语专题手册 [前端架构契约与生命周期管理](./FRONTEND_CONTRACT.md)。
+- 核心红线包括：视觉样式委托给外部 M3E 模板仓库（不硬编码样式令牌）、四级并发边界（R1 帧级草稿同步 / R2 事件驱动准实时 / A1 可取消异步 / A2 应用级不可中断原子写事务）、无闪烁状态机与 OEM SAF 进程被杀恢复、五层单向解耦（零 `zygisk-module/` 反向依赖、核心层无头化）及 UI 运行稳定性不变量。

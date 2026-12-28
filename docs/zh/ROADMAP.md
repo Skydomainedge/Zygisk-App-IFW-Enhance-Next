@@ -27,7 +27,7 @@
 - [ ] 新增 GitHub Actions Tag Release 工作流，支持云端自动交叉编译 `IFW-Enhance-Universal-SDK32-36-*.zip` 并附带 `SHA256SUMS` 与构建回执（Draft-First）。
 
 ### P1 · 全新开源 Manager App（Kotlin + Jetpack Compose + Material 3）
-- [x] 冻结前端设计约定契约与生命周期管理规范（[`contracts/frontend-architecture-contract.md`](../../contracts/frontend-architecture-contract.md)、[`contracts/frontend-lifecycle-spec.json`](../../contracts/frontend-lifecycle-spec.json) 与 [前端契约手册](./FRONTEND_CONTRACT.md)），明确四级并发边界、五层解耦、进程重建恢复与视觉质感/UI 稳定性门禁。
+- [x] 冻结前端架构契约与生命周期管理规范（[`contracts/frontend-architecture-contract.md`](../../contracts/frontend-architecture-contract.md)、[`contracts/frontend-lifecycle-spec.json`](../../contracts/frontend-lifecycle-spec.json) 与 [前端契约手册](./FRONTEND_CONTRACT.md)），明确视觉样式委托给外部 M3E 模板仓库、四级并发边界、五层解耦、进程重建恢复与 UI 运行稳定性门禁。
 - [ ] 彻底取代历史 smali 重打包客户端，待外部 UI 现代化模板完工后基于 [`contracts/manager-status-contract.md`](../../contracts/manager-status-contract.md) 与 `manager-app/` 落地全新开源管理 App：
   - Dynamic Color（Monet）、自适应明暗主题、Edge-to-Edge 与 Android 16 预测返回手势；
   - 独立三层实时状态看板（Boot Guard 世代/熔断与受控引导重置、模块变体/旁路红旗、实时 PMS 握手与规则计数）；
