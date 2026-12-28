@@ -83,25 +83,42 @@ jobs:
 
           diff = subprocess.check_output(['git', 'diff', '--name-only', f'{base_ref}...HEAD'], text=True).splitlines()
           if not diff:
-              # Fallback to HEAD~1 if branch has no diff vs base
               r = subprocess.run(['git', 'diff', '--name-only', 'HEAD~1', 'HEAD'], capture_output=True, text=True)
               diff = r.stdout.splitlines() if r.returncode == 0 else []
 
           print("Changed files:", diff)
           m = any(
               p.startswith(('zygisk-module/', 'contracts/'))
-              or p in ('.github/workflows/module-ci.yml', '.github/workflows/ci-gate.yml')
+              or p in (
+                  '.github/workflows/module-ci.yml',
+                  '.github/workflows/module-build.yml',
+                  '.github/workflows/ci-gate.yml',
+              )
               for p in diff
           )
           a = any(
               p.startswith(('manager-app/', 'contracts/'))
-              or p in ('.github/workflows/app-ci.yml', '.github/workflows/ci-gate.yml')
+              or p in (
+                  '.github/workflows/app-ci.yml',
+                  '.github/workflows/app-build.yml',
+                  '.github/workflows/ci-gate.yml',
+              )
               for p in diff
           )
           d = any(
               p.startswith(('docs/', 'contracts/', 'tools/'))
               or p.endswith('README.md')
-              or p in ('README_EN.md', 'CHANGELOG.md', 'NEXT-GEN-ARCHITECTURE.md', 'THIRD_PARTY_NOTICES.md', '.github/workflows/docs-ci.yml', '.github/workflows/ci-gate.yml')
+              or p in (
+                  'README_EN.md',
+                  'CHANGELOG.md',
+                  'NEXT-GEN-ARCHITECTURE.md',
+                  'THIRD_PARTY_NOTICES.md',
+                  '.github/workflows/docs-ci.yml',
+                  '.github/workflows/ci-gate.yml',
+                  '.github/workflows/release-nightly.yml',
+                  '.github/workflows/release-main.yml',
+                  '.github/workflows/ci-build-automerge.yml',
+              )
               for p in diff
           )
           if not (m or a or d):

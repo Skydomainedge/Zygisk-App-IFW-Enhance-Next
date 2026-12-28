@@ -131,13 +131,15 @@ flowchart TB
 - **Android Version**: Android 12L–16 (`API 32–36`, 64-bit `arm64-v8a` or `x86_64`).
 - **Root & Zygisk**: BakaSU / KernelSU / APatch / Magisk with Zygisk enabled (Zygisk Next / ReZygisk / Magisk Zygisk).
 
-### Single-Package Output
+### Synchronized Release Assets (Module + App Co-Published Together)
 
-Building with `zygisk-module/packaging/build_universal_module.py --build-all` (or downloading a `ci-build` Nightly / `main` Release) produces one unified flashable archive:
+Every GitHub Release—both rolling `ci-build` Nightlies and manual `main` Stable Releases—**builds the Zygisk Module and Manager App from the exact same commit and version train and publishes them together in the same Release entry** (with one unified `release-manifest.json` and `SHA256SUMS`), preventing user-side version mismatches:
 
-| Archive | Supported Platforms | Notes |
+| Paired Artifact | Component | Platform & Notes |
 | --- | --- | --- |
-| `IFW-Enhance-Universal-SDK32-36-v0.8.zip` | `arm64-v8a` phones & `x86_64` test VMs | **All-in-one**: embeds dual-ABI Zygisk loaders + Boot Guard v1; verifies active ABI SHA-256 and prunes unused ABI at install time |
+| `IFW-Enhance-Universal-SDK32-36-<version>.zip` | **Zygisk Module + Boot Guard** | **All-in-one**: embeds `arm64-v8a` + `x86_64` Zygisk loaders and Boot Guard v1; verifies active ABI SHA-256 and prunes unused ABI at install time |
+| `IFW-Enhance-Manager-<version>.apk` *(once UI template lands)* / `IFW-Enhance-Manager-Core-<version>.zip` *(current pre-UI phase)* | **Manager App** | Version- and protocol-locked via [`contracts/release-train.json`](./contracts/release-train.json); automatically switches to installable APK in the same Release column once the UI Gradle project lands under `manager-app/` |
+| `release-manifest.json` & `SHA256SUMS` | **Pairing Manifest & Checksums** | Enforces identical `git_head`, `versionCode`, `module_id`, and `Guard v1` contract across both domains |
 
 > [!TIP]
 > You no longer need to flash a separate Boot Guard ZIP. On devices migrating from the legacy 2-module layout (`intent_readonly_guard` + `intent_startup_observer`), flashing the single ZIP preserves `state.bin` and automatically schedules `intent_readonly_guard` for clean removal on reboot.
@@ -206,10 +208,11 @@ sudo -E python3 zygisk-module/packaging/build_universal_module.py --build-all
 # Output: zygisk-module/dist/IFW-Enhance-Universal-SDK32-36-v0.8.zip + SHA256SUMS + build-receipt.json
 ```
 
-### Branch Governance & Isolated Workflows (`ci-build` Nightly vs `main` Stable)
-- **Domain-Isolated CI**: [`module-ci.yml`](./.github/workflows/module-ci.yml) (`zygisk-module/`), [`app-ci.yml`](./.github/workflows/app-ci.yml) (`manager-app/`), and [`docs-ci.yml`](./.github/workflows/docs-ci.yml) (`docs/`) run independently and are dispatched by [`ci-gate.yml`](./.github/workflows/ci-gate.yml) based on changed paths into a single required status check (**`CI Gate`**).
-- **`ci-build` (Nightly Integration Channel)**: Pushing any short-lived branch (`feat/**`, `fix/**`, `chore/**`, `dev/**`, `ci/**`, `docs/**`) triggers [`ci-build-automerge.yml`](./.github/workflows/ci-build-automerge.yml) to open a PR targeting `ci-build` and automatically squash-merge + delete the branch once `CI Gate` passes; [`release-nightly.yml`](./.github/workflows/release-nightly.yml) builds the dual-ABI Fat Module and updates the rolling `nightly` Pre-release.
-- **`main` (Protected Stable Release Branch)**: **Auto-merge is strictly prohibited** (enforced by both GitHub Ruleset and workflow assertions). Maintainers manually review and merge `ci-build → main`, then cut a manual `v*.*.*` tag (or dispatch on `main`) to trigger [`release-main.yml`](./.github/workflows/release-main.yml) for Draft-First stable releases.
+### Branch Governance, Isolated Builds & Paired Module+App Co-Release
+- **Domain-Isolated CI & Builds**: [`module-ci.yml`](./.github/workflows/module-ci.yml) / [`module-build.yml`](./.github/workflows/module-build.yml) (strictly `zygisk-module/`) and [`app-ci.yml`](./.github/workflows/app-ci.yml) / [`app-build.yml`](./.github/workflows/app-build.yml) (strictly `manager-app/` + app-only signing secrets) never mix directories or credentials; [`ci-gate.yml`](./.github/workflows/ci-gate.yml) dispatches affected domains into the required **`CI Gate`** check.
+- **Synchronized Module + App Co-Release**: Both [`release-nightly.yml`](./.github/workflows/release-nightly.yml) and [`release-main.yml`](./.github/workflows/release-main.yml) invoke `module-build.yml` and `app-build.yml` in parallel on the exact same commit SHA, then run [`tools/assemble_paired_release.py`](./tools/assemble_paired_release.py) against [`contracts/release-train.json`](./contracts/release-train.json) to assert identical commit, `versionCode`, pairing contract, and artifact SHA-256s before publishing **both together in one GitHub Release** (failing closed on any mismatch).
+- **`ci-build` (Nightly Integration Channel)**: Pushing any short-lived branch (`feat/**`, `fix/**`, `chore/**`, `dev/**`, `ci/**`, `docs/**`) triggers [`ci-build-automerge.yml`](./.github/workflows/ci-build-automerge.yml) to open a PR targeting `ci-build`, automatically squash-merge + delete the branch once `CI Gate` passes, and dispatch [`release-nightly.yml`](./.github/workflows/release-nightly.yml) to update the rolling paired `nightly` Pre-release.
+- **`main` (Protected Stable Release Branch)**: **Auto-merge is strictly prohibited** (enforced by both GitHub Ruleset and workflow assertions). Maintainers manually review and merge `ci-build → main`, then cut a manual `v*.*.*` tag (or dispatch on `main`) to trigger [`release-main.yml`](./.github/workflows/release-main.yml) for Draft-First synchronized stable releases.
 
 ---
 

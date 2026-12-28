@@ -1,6 +1,6 @@
 # Zygisk Module & Boot Guard Workspace (`zygisk-module/`)
 
-本目录包含 **IFW Enhance Next** 全部系统侧组件（Zygisk 加载器、动态 SDK 32–36 ART 门禁、Root Companion、业务 DEX、Boot Guard v1 与单包打包器），与 [`../manager-app/`](../manager-app/) 目录及 CI 工作流（[`.github/workflows/module-ci.yml`](../.github/workflows/module-ci.yml)）完全隔离。
+本目录包含 **IFW Enhance Next** 全部系统侧组件（Zygisk 加载器、动态 SDK 32–36 ART 门禁、Root Companion、业务 DEX、Boot Guard v1 与单包打包器），与 [`../manager-app/`](../manager-app/) 目录及 CI/构建工作流（[`.github/workflows/module-ci.yml`](../.github/workflows/module-ci.yml)、[`.github/workflows/module-build.yml`](../.github/workflows/module-build.yml)）完全隔离，仅通过 [`../contracts/release-train.json`](../contracts/release-train.json) 在发版阶段与管理端锁定同一版本列车。
 
 ## 目录划分
 - `boot-guard/`：原生 C Boot Guard v1 状态机 CLI 与 39 项宿主机安全夹具

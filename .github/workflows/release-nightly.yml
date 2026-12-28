@@ -3,6 +3,9 @@ name: Nightly Release (ci-build)
 on:
   push:
     branches: [ ci-build ]
+  workflow_run:
+    workflows: [ "CI Gate" ]
+    types: [ completed ]
   schedule:
     # Daily at 18:00 UTC (02:00 UTC+8)
     - cron: '0 18 * * *'
@@ -22,11 +25,18 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  nightly-release:
-    name: Build & Publish Nightly Pre-Release (ci-build)
-    if: github.repository == 'Skydomainedge/Zygisk-App-IFW-Enhance-Next'
+  prepare:
+    name: Lock Unified Nightly Version Train (ci-build)
+    if: >-
+      github.repository == 'Skydomainedge/Zygisk-App-IFW-Enhance-Next' &&
+      (github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success')
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 10
+    outputs:
+      should_build: ${{ steps.check.outputs.should_build }}
+      head_sha: ${{ steps.check.outputs.head_sha }}
+      version_label: ${{ steps.check.outputs.version_label }}
+      version_code: ${{ steps.check.outputs.version_code }}
     steps:
       - name: Checkout ci-build
         uses: actions/checkout@v7
@@ -34,7 +44,7 @@ jobs:
           ref: ci-build
           fetch-depth: 0
 
-      - name: Check whether ci-build HEAD changed since last nightly
+      - name: Resolve ci-build HEAD & deduplicate against existing nightly
         id: check
         env:
           GH_TOKEN: ${{ github.token }}
@@ -44,6 +54,19 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          if [[ "$EVENT_NAME" == "workflow_run" ]]; then
+            # Allow native auto-merge a brief window to land the squash commit on ci-build
+            for i in 1 2 3 4 5 6; do
+              git fetch origin ci-build --quiet
+              git reset --hard origin/ci-build --quiet
+              OPEN_AUTO=$(gh pr list --repo "$REPO" --base ci-build --state open --json autoMergeRequest --jq '[.[] | select(.autoMergeRequest != null)] | length' 2>/dev/null || echo 0)
+              if [[ "$OPEN_AUTO" -eq 0 ]]; then
+                break
+              fi
+              sleep 5
+            done
+          fi
+
           HEAD_SHA=$(git rev-parse HEAD)
           SHORT_SHA="${HEAD_SHA:0:7}"
           DATE_STAMP=$(date -u +%Y%m%d)
@@ -51,123 +74,111 @@ jobs:
           LABEL="nightly-${DATE_STAMP}-${SHORT_SHA}"
 
           echo "head_sha=$HEAD_SHA" >> "$GITHUB_OUTPUT"
-          echo "short_sha=$SHORT_SHA" >> "$GITHUB_OUTPUT"
-          echo "date_stamp=$DATE_STAMP" >> "$GITHUB_OUTPUT"
           echo "version_code=$VCODE" >> "$GITHUB_OUTPUT"
           echo "version_label=$LABEL" >> "$GITHUB_OUTPUT"
 
-          if [[ "$EVENT_NAME" == "schedule" && "$FORCE_RUN" != "true" ]]; then
-            PREV_SHA=$(gh release view nightly --repo "$REPO" --json targetCommitish --jq '.targetCommitish // empty' 2>/dev/null || true)
-            if [[ "$PREV_SHA" == "$HEAD_SHA" ]]; then
-              echo "Nightly already up to date at $HEAD_SHA; skipping scheduled rebuild."
-              echo "should_build=false" >> "$GITHUB_OUTPUT"
-              exit 0
-            fi
+          PREV_SHA=$(gh release view nightly --repo "$REPO" --json targetCommitish --jq '.targetCommitish // empty' 2>/dev/null || true)
+          if [[ "$PREV_SHA" == "$HEAD_SHA" && "$FORCE_RUN" != "true" ]]; then
+            echo "Nightly already published at $HEAD_SHA; skipping duplicate rebuild."
+            echo "should_build=false" >> "$GITHUB_OUTPUT"
+            exit 0
           fi
-          echo "should_build=true" >> "$GITHUB_OUTPUT"
 
-      - name: Install Clang, LLVM & JDK 21
-        if: steps.check.outputs.should_build == 'true'
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y clang lld llvm
-
-      - name: Setup JDK 21
-        if: steps.check.outputs.should_build == 'true'
-        uses: actions/setup-java@v6
-        with:
-          java-version: "21"
-          distribution: "temurin"
-
-      - name: Install Android SDK 36, Build-Tools 36.0.0 & NDK r27d
-        if: steps.check.outputs.should_build == 'true'
-        shell: bash
-        run: |
-          set -euo pipefail
-          SDK="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-/usr/local/lib/android/sdk}}"
-          yes | "$SDK/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$SDK" --licenses >/dev/null || true
-          "$SDK/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$SDK" \
-            "platforms;android-36" \
-            "build-tools;36.0.0" \
-            "ndk;27.3.13750724"
-          echo "ANDROID_SDK_ROOT=$SDK" >> "$GITHUB_ENV"
-          echo "ANDROID_NDK_HOME=$SDK/ndk/27.3.13750724" >> "$GITHUB_ENV"
-
-      - name: Fetch hash-pinned androidx.annotation 1.9.1 JAR
-        if: steps.check.outputs.should_build == 'true'
-        shell: bash
-        run: |
-          set -euo pipefail
-          JAR_PATH="$RUNNER_TEMP/annotation-jvm-1.9.1.jar"
-          curl -fsSL "https://dl.google.com/dl/android/maven2/androidx/annotation/annotation-jvm/1.9.1/annotation-jvm-1.9.1.jar" -o "$JAR_PATH"
-          echo "1e343917ebf27ba96fe4dc52b1cad7fd32b738fbc6355bb6cd5b3b305d7212d0  $JAR_PATH" | sha256sum -c -
-          echo "ANDROID_ANNOTATION_JAR=$JAR_PATH" >> "$GITHUB_ENV"
-
-      - name: Run full verification gates (Docs + App Core + Module Dual-ABI Build)
-        if: steps.check.outputs.should_build == 'true'
-        shell: bash
-        run: |
-          set -euo pipefail
           python3 tools/verify_docs.py
-          python3 manager-app/core-protocol/test-manager-protocol.py
-          python3 manager-app/backup-migration/build.py
-          sudo -E env \
-            "PATH=$PATH" \
-            "JAVA_HOME=$JAVA_HOME" \
-            "ANDROID_SDK_ROOT=$ANDROID_SDK_ROOT" \
-            "ANDROID_NDK_HOME=$ANDROID_NDK_HOME" \
-            "ANDROID_ANNOTATION_JAR=$ANDROID_ANNOTATION_JAR" \
-            python3 zygisk-module/packaging/build_universal_module.py \
-              --build-all \
-              --out-dir "$RUNNER_TEMP/nightly-dist" \
-              --version-label "${{ steps.check.outputs.version_label }}" \
-              --version-code "${{ steps.check.outputs.version_code }}"
+          python3 tools/test_paired_release.py
+          echo "should_build=true" >> "$GITHUB_OUTPUT"
+          echo "Locked paired Nightly train: label=$LABEL version_code=$VCODE sha=$HEAD_SHA"
 
-      - name: Upload Nightly Workflow Artifact
-        if: steps.check.outputs.should_build == 'true'
+  build-module:
+    needs: prepare
+    if: needs.prepare.outputs.should_build == 'true'
+    uses: ./.github/workflows/module-build.yml
+    with:
+      ref: ${{ needs.prepare.outputs.head_sha }}
+      version_label: ${{ needs.prepare.outputs.version_label }}
+      version_code: ${{ needs.prepare.outputs.version_code }}
+      artifact_name: module-nightly-bundle
+
+  build-app:
+    needs: prepare
+    if: needs.prepare.outputs.should_build == 'true'
+    uses: ./.github/workflows/app-build.yml
+    with:
+      ref: ${{ needs.prepare.outputs.head_sha }}
+      version_label: ${{ needs.prepare.outputs.version_label }}
+      version_code: ${{ needs.prepare.outputs.version_code }}
+      channel: nightly
+      artifact_name: app-nightly-bundle
+    secrets:
+      SIGNING_KEYSTORE_BASE64: ${{ secrets.SIGNING_KEYSTORE_BASE64 }}
+      SIGNING_STORE_PASSWORD: ${{ secrets.SIGNING_STORE_PASSWORD }}
+      SIGNING_KEY_ALIAS: ${{ secrets.SIGNING_KEY_ALIAS }}
+      SIGNING_KEY_PASSWORD: ${{ secrets.SIGNING_KEY_PASSWORD }}
+      SIGNING_CERT_SHA256: ${{ secrets.SIGNING_CERT_SHA256 }}
+
+  publish-release:
+    name: Verify Pairing & Publish Synchronized Nightly Pre-Release
+    needs: [ prepare, build-module, build-app ]
+    if: needs.prepare.outputs.should_build == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout locked commit
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.prepare.outputs.head_sha }}
+
+      - name: Download Module bundle
+        uses: actions/download-artifact@v8
+        with:
+          name: module-nightly-bundle
+          path: ${{ runner.temp }}/paired-in/module
+
+      - name: Download Manager App bundle
+        uses: actions/download-artifact@v8
+        with:
+          name: app-nightly-bundle
+          path: ${{ runner.temp }}/paired-in/app
+
+      - name: Verify Module + App pairing lock & assemble unified Nightly release
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 tools/assemble_paired_release.py \
+            --module-dir "$RUNNER_TEMP/paired-in/module" \
+            --app-dir "$RUNNER_TEMP/paired-in/app" \
+            --out-dir "$RUNNER_TEMP/paired-out" \
+            --channel nightly \
+            --release-tag nightly \
+            --expected-sha "${{ needs.prepare.outputs.head_sha }}" \
+            --expected-label "${{ needs.prepare.outputs.version_label }}" \
+            --expected-version-code "${{ needs.prepare.outputs.version_code }}"
+
+      - name: Upload Unified Paired Nightly Artifact
         uses: actions/upload-artifact@v7
         with:
-          name: IFW-Enhance-Universal-SDK32-36-${{ steps.check.outputs.version_label }}
-          path: ${{ runner.temp }}/nightly-dist/*
+          name: IFW-Enhance-Next-Paired-${{ needs.prepare.outputs.version_label }}
+          path: |
+            ${{ runner.temp }}/paired-out/*
+            !${{ runner.temp }}/paired-out/release-files.txt
           retention-days: 14
 
-      - name: Publish rolling Nightly Pre-release on ci-build
-        if: steps.check.outputs.should_build == 'true'
+      - name: Publish rolling synchronized Nightly Pre-release
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
-          HEAD_SHA: ${{ steps.check.outputs.head_sha }}
-          SHORT_SHA: ${{ steps.check.outputs.short_sha }}
-          LABEL: ${{ steps.check.outputs.version_label }}
+          HEAD_SHA: ${{ needs.prepare.outputs.head_sha }}
+          LABEL: ${{ needs.prepare.outputs.version_label }}
         shell: bash
         run: |
           set -euo pipefail
-          DIST="$RUNNER_TEMP/nightly-dist"
-          NOTES="$RUNNER_TEMP/nightly-notes.md"
-          {
-            echo "## IFW Enhance Next — Nightly Pre-Release (\`$LABEL\`)"
-            echo ""
-            echo "> [!WARNING]"
-            echo "> Built automatically from the \`ci-build\` integration branch (commit \`$HEAD_SHA\`). For testing and early adopters; stable releases are published manually from \`main\`."
-            echo ""
-            echo "### Artifacts"
-            echo "- \`IFW-Enhance-Universal-SDK32-36-$LABEL.zip\` (Unified single-package Fat Module: \`arm64-v8a\` + \`x86_64\`, SDK 32–36 + built-in Boot Guard v1)"
-            echo "- \`build-receipt.json\` & \`SHA256SUMS\`"
-            echo ""
-            echo "### SHA256SUMS"
-            echo '```text'
-            cat "$DIST/SHA256SUMS"
-            echo '```'
-          } > "$NOTES"
-
-          # Replace rolling `nightly` tag cleanly so latest nightly points to ci-build HEAD
+          OUT="$RUNNER_TEMP/paired-out"
+          mapfile -t ASSETS < "$OUT/release-files.txt"
           gh release delete nightly --repo "$REPO" --yes --cleanup-tag 2>/dev/null || true
           gh release create nightly \
             --repo "$REPO" \
             --target "$HEAD_SHA" \
             --title "Nightly ($LABEL)" \
-            --notes-file "$NOTES" \
+            --notes-file "$OUT/release-notes.md" \
             --prerelease \
-            "$DIST/IFW-Enhance-Universal-SDK32-36-$LABEL.zip" \
-            "$DIST/build-receipt.json" \
-            "$DIST/SHA256SUMS"
+            "${ASSETS[@]}"

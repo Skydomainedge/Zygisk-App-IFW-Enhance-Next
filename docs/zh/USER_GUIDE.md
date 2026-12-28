@@ -17,7 +17,8 @@
 ## 2. 单包安装与旧版双模块升级迁移
 
 ### 2.1 全新安装
-1. 在 BakaSU / KernelSU / Magisk 管理器中选择刷入 `IFW-Enhance-Universal-SDK32-36-v0.8.zip`（单包已内置 Boot Guard v1 与双架构 Zygisk 加载器，**无需再刷独立的 Boot Guard ZIP**）。
+1. **从同一 Release 栏目配对下载**：请始终在同一个 GitHub Release（同一 Nightly 或同一 `v*.*.*` 正式版）下成套下载模块与客户端产物（可用同栏目 `SHA256SUMS` 与 `release-manifest.json` 核验），**切勿混用不同版本的模块与客户端**。
+2. 在 BakaSU / KernelSU / Magisk 管理器中选择刷入 `IFW-Enhance-Universal-SDK32-36-<version>.zip`（单包已内置 Boot Guard v1 与双架构 Zygisk 加载器，**无需再刷独立的 Boot Guard ZIP**）。
 2. 安装脚本 `customize.sh` 会自动执行：
    - 校验 Android SDK 版本（低于 API 32 fail-closed 中止，高于 API 36 输出告警并由运行期门禁把关）；
    - 识别 64 位架构（`arm64-v8a` 或 `x86_64`），逐一校验 `.so`、`guard` 与 `classes.dex` 的 SHA-256，并删除冗余架构二进制；

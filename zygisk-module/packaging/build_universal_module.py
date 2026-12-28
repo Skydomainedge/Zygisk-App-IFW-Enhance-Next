@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
 """Build the unified single-package Universal SDK 32-36 Fat Module ZIP inside `zygisk-module/`.
 
-Self-contained, module-scoped packager:
+Self-contained, module-scoped packager (strictly decoupled from `manager-app/`):
+- Reads shared cross-domain pairing contract from `contracts/release-train.json`.
 - Optionally builds Boot Guard (arm64-v8a + x86_64) and Zygisk loader (arm64-v8a + x86_64) via `--build-all`.
 - Supports `--version-label` (e.g. `v0.8.0` or `nightly-20261228-abc1234`) and `--version-code`.
-- Produces deterministic ZIP, `manifest.json`, `build-receipt.json`, and `SHA256SUMS`, and verifies zip integrity.
+- Embeds `pairing.json` inside the Fat Module ZIP and emits `module-receipt.json` (plus `build-receipt.json` alias) and `SHA256SUMS`.
 """
 import argparse
 import hashlib
@@ -17,7 +18,15 @@ import zipfile
 
 MOD_ROOT = pathlib.Path(__file__).resolve().parent.parent
 REPO_ROOT = MOD_ROOT.parent
+TRAIN_PATH = REPO_ROOT / "contracts" / "release-train.json"
 DEFAULT_DIST = MOD_ROOT / "dist"
+
+
+def load_release_train() -> dict:
+    assert TRAIN_PATH.is_file(), f"Missing shared release contract: {TRAIN_PATH}"
+    data = json.loads(TRAIN_PATH.read_text(encoding="utf-8"))
+    assert data.get("schema") == 1, f"Unsupported release-train schema: {data.get('schema')}"
+    return data
 
 
 def sha256_bytes(b: bytes) -> str:
@@ -207,15 +216,20 @@ def build_uninstall_sh() -> bytes:
 
 
 def main():
+    train = load_release_train()
+    pairing_contract = train["pairing_contract"]
+    module_prefix = train["artifacts"]["module_prefix"]
+
     ap = argparse.ArgumentParser()
     ap.add_argument("--build-all", action="store_true", help="Compile Boot Guard + Zygisk loaders for arm64-v8a & x86_64 first")
     ap.add_argument("--out-dir", type=pathlib.Path, default=DEFAULT_DIST)
-    ap.add_argument("--version-label", default="v0.8", help="Release/nightly label (e.g. v0.8.0 or nightly-20261228-abc1234)")
-    ap.add_argument("--version-code", type=int, default=8, help="Numeric module.prop versionCode")
+    ap.add_argument("--version-label", default=f"v{train['train']['base_version']}", help="Release/nightly label (e.g. v0.8.0 or nightly-20261228-abc1234)")
+    ap.add_argument("--version-code", type=int, default=int(train["train"]["base_version_code"]), help="Numeric module.prop versionCode")
     args = ap.parse_args()
 
     safe_label = re.sub(r"[^0-9A-Za-z._-]", "-", args.version_label.strip())
     assert safe_label, "version-label must not be empty"
+    assert args.version_code >= 1, "version-code must be positive"
 
     if args.build_all:
         subprocess.run([sys.executable, str(MOD_ROOT / "boot-guard/build_c.py"), "--abi", "arm64-v8a"], check=True)
@@ -236,9 +250,24 @@ def main():
     assert classes_dex == (x86_mod / "classes.dex").read_bytes(), "DEX mismatch between ABI builds"
 
     prop_txt = (arm64_mod / "module.prop").read_text(encoding="utf-8").replace("\r\n", "\n")
+    m_id = re.search(r"^id=(.+)$", prop_txt, flags=re.M)
+    assert m_id and m_id.group(1).strip() == pairing_contract["module_id"], (
+        f"module.prop id mismatch: expected {pairing_contract['module_id']!r}"
+    )
     prop_txt = re.sub(r"^version=.*$", f"version={safe_label}", prop_txt, flags=re.M)
     prop_txt = re.sub(r"^versionCode=.*$", f"versionCode={args.version_code}", prop_txt, flags=re.M)
     module_prop = prop_txt.encode("utf-8")
+
+    head_sha = git_head()
+    pairing_payload = {
+        "schema": 1,
+        "domain": "zygisk-module",
+        "git_head": head_sha,
+        "version_label": safe_label,
+        "version_code": args.version_code,
+        "pairing_contract": pairing_contract,
+    }
+    pairing_json = (json.dumps(pairing_payload, indent=2, sort_keys=True) + "\n").encode("utf-8")
 
     arm64_guard = (MOD_ROOT / "boot-guard/c-evidence/guard-android").read_bytes()
     x86_64_guard = (MOD_ROOT / "boot-guard/c-evidence-x86_64/guard-android-x86_64").read_bytes()
@@ -248,6 +277,7 @@ def main():
     arm64_guard_sha = sha256_bytes(arm64_guard)
     x86_64_guard_sha = sha256_bytes(x86_64_guard)
     dex_sha = sha256_bytes(classes_dex)
+    pairing_sha = sha256_bytes(pairing_json)
 
     bc_dir = MOD_ROOT / "boot-chain/module"
     common_sh = build_common_sh(arm64_guard_sha, x86_64_guard_sha)
@@ -259,9 +289,10 @@ def main():
 
     out_dir = args.out_dir.resolve()
     out_dir.mkdir(parents=True, exist_ok=True)
-    fat_zip = out_dir / f"IFW-Enhance-Universal-SDK32-36-{safe_label}.zip"
+    fat_zip = out_dir / f"{module_prefix}-{safe_label}.zip"
     entries = [
         ("module.prop", module_prop, 0o100644),
+        ("pairing.json", pairing_json, 0o100644),
         ("classes.dex", classes_dex, 0o100644),
         ("skip_mount", b"", 0o100644),
         ("common.sh", common_sh, 0o100700),
@@ -279,14 +310,17 @@ def main():
     with zipfile.ZipFile(fat_zip) as z:
         assert z.testzip() is None
         for n in z.namelist():
-            if n.endswith((".sh", ".prop")):
+            if n.endswith((".sh", ".prop", ".json")):
                 assert b"\r" not in z.read(n), f"CRLF detected in {n}"
 
     receipt = {
         "schema": 1,
-        "git_head": git_head(),
+        "domain": "zygisk-module",
+        "packaging_mode": "universal_fat_zip",
+        "git_head": head_sha,
         "version_label": safe_label,
         "version_code": args.version_code,
+        "pairing_contract": pairing_contract,
         "artifact": fat_zip.name,
         "bytes": fat_zip.stat().st_size,
         "sha256": sha256_file(fat_zip),
@@ -296,14 +330,18 @@ def main():
             "bin/guard-arm64-v8a": arm64_guard_sha,
             "bin/guard-x86_64": x86_64_guard_sha,
             "classes.dex": dex_sha,
+            "pairing.json": pairing_sha,
         },
     }
-    (out_dir / "build-receipt.json").write_text(json.dumps(receipt, indent=2) + "\n", encoding="utf-8")
+    receipt_text = json.dumps(receipt, indent=2) + "\n"
+    (out_dir / "module-receipt.json").write_text(receipt_text, encoding="utf-8")
+    (out_dir / "build-receipt.json").write_text(receipt_text, encoding="utf-8")
     (out_dir / "SHA256SUMS").write_text(
-        f"{receipt['sha256']}  {fat_zip.name}\n{sha256_file(out_dir / 'build-receipt.json')}  build-receipt.json\n",
+        f"{receipt['sha256']}  {fat_zip.name}\n"
+        f"{sha256_file(out_dir / 'module-receipt.json')}  module-receipt.json\n",
         encoding="utf-8",
     )
-    print(json.dumps(receipt, indent=2))
+    print(receipt_text)
 
 
 if __name__ == "__main__":
