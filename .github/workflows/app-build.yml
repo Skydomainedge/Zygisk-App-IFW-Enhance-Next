@@ -69,16 +69,17 @@ jobs:
           echo "ANDROID_SDK_ROOT=$SDK" >> "$GITHUB_ENV"
 
       - name: Materialize optional release signing keystore (App domain only)
-        if: secrets.SIGNING_KEYSTORE_BASE64 != ''
         env:
           KEYSTORE_B64: ${{ secrets.SIGNING_KEYSTORE_BASE64 }}
         shell: bash
         run: |
           set -euo pipefail
-          KS_PATH="$RUNNER_TEMP/release-signing.jks"
-          printf '%s' "$KEYSTORE_B64" | base64 -d > "$KS_PATH"
-          chmod 600 "$KS_PATH"
-          echo "SIGNING_KEYSTORE_PATH=$KS_PATH" >> "$GITHUB_ENV"
+          if [[ -n "$KEYSTORE_B64" ]]; then
+            KS_PATH="$RUNNER_TEMP/release-signing.jks"
+            printf '%s' "$KEYSTORE_B64" | base64 -d > "$KS_PATH"
+            chmod 600 "$KS_PATH"
+            echo "SIGNING_KEYSTORE_PATH=$KS_PATH" >> "$GITHUB_ENV"
+          fi
 
       - name: Build & verify Manager App domain only
         env:
