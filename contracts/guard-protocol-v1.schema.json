@@ -1,0 +1,55 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://local.ifw-enhance/contracts/guard-protocol-v1.schema.json",
+  "title": "IFW Enhance Boot Guard Protocol v1 Status Contract",
+  "description": "Exact 17-field JSON emitted by `/data/adb/intent-tools-boot-guard/bin/status --protocol 1` and `guard current-status --protocol 1`.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "protocol",
+    "guard_verified",
+    "verification_scope",
+    "state",
+    "reason",
+    "pending",
+    "pending_count",
+    "boot_id",
+    "generation",
+    "digest",
+    "history_count",
+    "persisted_policy",
+    "production_writes",
+    "hook_active",
+    "table_writes",
+    "capability_scope",
+    "trusted_observation_digest"
+  ],
+  "properties": {
+    "protocol": { "const": 1 },
+    "guard_verified": { "type": "boolean" },
+    "verification_scope": { "const": "INPUT_STATE_HASH_SCHEMA_POLICY_AND_CURRENT_BOOT_ONLY_NOT_ATTESTATION" },
+    "state": { "enum": ["READ_ONLY_PRODUCTION_BLOCKED", "READ_ONLY_SAFE"] },
+    "reason": {
+      "enum": [
+        "EXPLICIT_INITIALIZATION_NO_PRIOR_HISTORY",
+        "BOOT_PENDING_OBSERVATION",
+        "EXPLICIT_TRUSTED_OBSERVATION_ASSERTION_NOT_SYSTEM_PROOF",
+        "OPERATOR_CONFIRMED_RESET_PENDING_OBSERVATION",
+        "TWO_PREVIOUS_BOOTS_PENDING_NOT_CLEARED",
+        "PRIOR_UNCOMPLETED_BOOT_EXCEEDS_THRESHOLD"
+      ]
+    },
+    "pending": { "type": "boolean" },
+    "pending_count": { "type": "integer", "minimum": 0 },
+    "boot_id": { "type": "string", "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$" },
+    "generation": { "type": "integer", "minimum": 1 },
+    "digest": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+    "history_count": { "type": "integer", "minimum": 1 },
+    "persisted_policy": { "const": "PRODUCTION_BLOCKED" },
+    "production_writes": { "const": false },
+    "hook_active": { "const": false },
+    "table_writes": { "const": false },
+    "capability_scope": { "const": "THIS_EXECUTABLE_ONLY_NOT_SYSTEM_GLOBAL" },
+    "trusted_observation_digest": { "type": "string", "pattern": "^(|[0-9a-f]{64})$" }
+  }
+}

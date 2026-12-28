@@ -1,0 +1,6 @@
+id=intent_readonly_guard
+name=Intent Read-only Boot Guard Chain
+version=1.0.0
+versionCode=1
+author=Intent Tools
+description=Root CLI begin and evidence-gated stable only; production writes always denied.
