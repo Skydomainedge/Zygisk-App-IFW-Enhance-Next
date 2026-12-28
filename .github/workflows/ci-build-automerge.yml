@@ -69,16 +69,13 @@ jobs:
           EXISTING_PR=$(gh pr list --repo "$REPO" --base "$BASE_BRANCH" --head "$HEAD_BRANCH" --state open --json number --jq '.[0].number // empty')
           if [[ -z "$EXISTING_PR" ]]; then
             COMMIT_SUBJECT=$(git log -1 --pretty=%s)
+            PR_BODY=$(printf 'Automated short-lived branch integration PR targeting `ci-build` (Nightly channel).\n\n- Source branch: `%s` (`%s`)\n- Target branch: `ci-build` (**`main` is never auto-merged**)\n- Merge policy: Squash & delete source branch automatically once `CI Gate` passes.\n' "$HEAD_BRANCH" "$HEAD_SHA")
             PR_URL=$(gh pr create \
               --repo "$REPO" \
               --base "$BASE_BRANCH" \
               --head "$HEAD_BRANCH" \
               --title "$COMMIT_SUBJECT" \
-              --body "Automated short-lived branch integration PR targeting \`ci-build\` (Nightly channel).
-
-- Source branch: \`$HEAD_BRANCH\` (\`$HEAD_SHA\`)
-- Target branch: \`ci-build\` (**\`main\` is never auto-merged**)
-- Merge policy: Squash & delete source branch automatically once \`CI Gate\` passes.")
+              --body "$PR_BODY")
             PR_NUM=$(basename "$PR_URL")
             echo "Created PR #$PR_NUM ($PR_URL)"
           else

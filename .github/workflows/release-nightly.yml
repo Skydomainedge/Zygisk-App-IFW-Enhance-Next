@@ -99,7 +99,7 @@ jobs:
         run: |
           set -euo pipefail
           JAR_PATH="$RUNNER_TEMP/annotation-jvm-1.9.1.jar"
-          curl -fsSL "https://repo1.maven.org/maven2/androidx/annotation/annotation-jvm/1.9.1/annotation-jvm-1.9.1.jar" -o "$JAR_PATH"
+          curl -fsSL "https://dl.google.com/dl/android/maven2/androidx/annotation/annotation-jvm/1.9.1/annotation-jvm-1.9.1.jar" -o "$JAR_PATH"
           echo "1e343917ebf27ba96fe4dc52b1cad7fd32b738fbc6355bb6cd5b3b305d7212d0  $JAR_PATH" | sha256sum -c -
           echo "ANDROID_ANNOTATION_JAR=$JAR_PATH" >> "$GITHUB_ENV"
 
