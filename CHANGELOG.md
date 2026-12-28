@@ -7,9 +7,9 @@
 ## [Unreleased]
 
 ### Frontend Architecture & Lifecycle Management Contract
-- **冻结前端设计约定与生命周期规范（面向即将接入的 Kotlin / Jetpack Compose / Material 3 UI 模板）**：
+- **冻结前端架构契约与生命周期规范（视觉样式委托外部 M3E 模板仓库）**：
   - 新增规范性契约 [`contracts/frontend-architecture-contract.md`](./contracts/frontend-architecture-contract.md)、机器可读预算规范 [`contracts/frontend-lifecycle-spec.json`](./contracts/frontend-lifecycle-spec.json) 及 1:1 双语专题手册 [`docs/zh/FRONTEND_CONTRACT.md`](./docs/zh/FRONTEND_CONTRACT.md) / [`docs/en/FRONTEND_CONTRACT.md`](./docs/en/FRONTEND_CONTRACT.md)；
-  - 明确 R1（帧级同步实时）/ R2（事件驱动准实时）/ A1（可取消异步）/ A2（应用级不可中断原子事务）四级并发边界、五层单向解耦架构（无头化核心层、零 `zygisk-module/` 反向耦合）、抗 OEM SAF 进程被杀恢复、Monet + 安全语义色锁定、等宽数字零抖动、2.0× 字体缩放无障碍与 App ↔ Module 版本列车配对自检；
+  - 明确视觉质感与样式令牌交由外部 M3E（Material 3 Expressive）模板仓库承载，本仓契约聚焦 R1（帧级同步实时）/ R2（事件驱动准实时）/ A1（可取消异步）/ A2（应用级不可中断原子事务）四级并发边界、五层单向解耦（无头化核心层、零 `zygisk-module/` 反向耦合）、抗 OEM SAF 进程被杀恢复、UI 稳定性与无障碍不变量以及 App ↔ Module 版本列车配对自检；
   - 新增 [`tools/test_frontend_contract.py`](./tools/test_frontend_contract.py) 契约一致性校验器并接入 [`docs-ci.yml`](./.github/workflows/docs-ci.yml)。
 
 ### Synchronized Module + App Co-Release Pipeline

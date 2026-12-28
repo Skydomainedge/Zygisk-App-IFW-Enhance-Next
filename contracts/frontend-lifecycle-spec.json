@@ -3,9 +3,25 @@
   "target_platform": {
     "min_sdk": 32,
     "target_sdk": 36,
-    "ui_stack": "Kotlin + Jetpack Compose + Material 3",
+    "ui_stack": "Kotlin + Jetpack Compose + Material 3 Expressive (M3E)",
     "edge_to_edge_required": true,
     "predictive_back_required": true
+  },
+  "design_system_delegation": {
+    "visual_tokens_owned_by": "external_m3e_template_repo",
+    "delegated_concerns": [
+      "color_scheme_and_dynamic_monet_theming",
+      "shape_corner_radius_and_surface_elevation",
+      "spacing_grid_and_typography_scale",
+      "m3e_motion_physics_and_component_styling"
+    ],
+    "semantic_status_roles": [
+      "ActiveVerified",
+      "PendingObservation",
+      "BypassWarning",
+      "SafeLatchedDanger",
+      "ErrorFailClosed"
+    ]
   },
   "performance_budgets": {
     "main_thread_io_ms": 0,
@@ -23,7 +39,7 @@
       "dispatcher": "Main.immediate",
       "max_duration_ms": 4,
       "allowed_operations": [
-        "touch_ripple_and_spring_animation",
+        "touch_and_motion_dispatch",
         "text_input_echo",
         "in_memory_draft_rule_toggle",
         "single_flight_submit_lock"
@@ -105,7 +121,7 @@
   },
   "decoupling_rules": {
     "layer_order_top_to_bottom": [
-      "ui_design_system",
+      "ui_design_system_m3e",
       "feature_ui_and_viewmodels",
       "domain_usecases_and_ports",
       "core_protocol_and_adapters",
@@ -127,34 +143,13 @@
     "require_process_death_draft_survival": true,
     "require_uninstalled_rule_retention": true
   },
-  "visual_and_stability_tokens": {
-    "dynamic_color_enabled": true,
-    "safety_semantic_colors_locked_against_monet_drift": true,
-    "wcag_min_text_contrast": 4.5,
-    "wcag_min_non_text_contrast": 3.0,
-    "spacing_grid_dp": 4,
-    "corner_radius_dp": {
-      "card_primary": 22,
-      "card_secondary": 16,
-      "control": 12
-    },
-    "motion_ms": {
-      "micro_feedback": 120,
-      "state_transition": 240,
-      "sheet_and_route": 280
-    },
+  "ui_stability_invariants": {
+    "zero_layout_shift_on_refresh": true,
+    "color_only_status_encoding_allowed": false,
     "respect_reduced_motion_and_animator_scale": true,
-    "tabular_figures_required_for": [
-      "version_labels",
-      "guard_generation",
-      "rule_counts",
-      "sha256_digests",
-      "timestamps"
-    ],
     "min_font_scale_tested": 2.0,
     "min_width_dp_tested": 360,
-    "zero_layout_shift_on_refresh": true,
-    "color_only_status_encoding_allowed": false
+    "stable_lazy_list_keys_required": true
   },
   "version_pairing_guard": {
     "contract_source": "contracts/release-train.json",

@@ -243,7 +243,7 @@ sudo -E python3 zygisk-module/packaging/build_universal_module.py --build-all
 | --- | --- | --- |
 | [使用指南与排障手册](./docs/zh/USER_GUIDE.md) | 用户 | 单包安装、旧版双模块平滑迁移、运行态核查与 `READ_ONLY_SAFE` 恢复流程 |
 | [架构与安全设计](./docs/zh/ARCHITECTURE.md) | 架构 / 开发者 | 动态 SDK 32–36 ART 门禁、认证 Companion IPC、Binder 同步路由与 Boot Guard 状态机 |
-| [前端设计契约与生命周期管理](./docs/zh/FRONTEND_CONTRACT.md) | 客户端 / UI 开发者 | R1/R2/A1/A2 实时与异步边界、生命周期与防杀后台恢复、五层解耦、视觉质感与 UI 稳定性规范 |
+| [前端架构契约与生命周期管理](./docs/zh/FRONTEND_CONTRACT.md) | 客户端 / UI 开发者 | R1/R2/A1/A2 实时与异步边界、生命周期与防杀后台恢复、五层解耦、M3E 视觉委托与 UI 稳定性不变量 |
 | [兼容性与验证边界](./docs/zh/COMPATIBILITY.md) | 用户 / 测试者 | API 32–37 适配矩阵、真实 `libart.so` ELF / VM / 真机实证边界与待测清单 |
 | [开发、构建与测试手册](./docs/zh/DEVELOPMENT.md) | 贡献者 / 维护者 | 工具链基线、宿主机 CI 命令、全量双架构单包构建与文档/隐私门禁 |
 | [演进路线图](./docs/zh/ROADMAP.md) | 全部读者 | 已完成里程碑与 P0–P2 后续优先级规划（联动 [Next-Gen 架构蓝图](./NEXT-GEN-ARCHITECTURE.md)） |
