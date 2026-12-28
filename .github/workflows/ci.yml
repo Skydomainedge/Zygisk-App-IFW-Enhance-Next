@@ -25,6 +25,9 @@ jobs:
           java-version: "21"
           distribution: "temurin"
 
+      - name: Verify bilingual docs parity & relative links
+        run: python3 tools/verify_docs.py
+
       - name: Boot Guard C host suite (39 root-enforced cases)
         run: sudo -E env "PATH=$PATH" "JAVA_HOME=$JAVA_HOME" python3 boot-guard/build_c.py --host-only
 

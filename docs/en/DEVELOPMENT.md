@@ -1,0 +1,86 @@
+# Development, Build & Testing Guide
+
+[简体中文](../zh/DEVELOPMENT.md) · **English** · [Back to Home](../../README_EN.md)
+
+This guide covers toolchain configuration, host CI unit tests, full dual-ABI (`arm64-v8a` + `x86_64`) unified Fat Module builds, and documentation/hygiene checks for **IFW Enhance Next**.
+
+---
+
+## 1. Toolchain Environment Variables ([`production-adapter/toolchain.py`](../../production-adapter/toolchain.py))
+
+All scripts resolve tools from standard environment variables with zero personal path hardcoding:
+
+| Variable | Purpose | Required For |
+| --- | --- | --- |
+| `CLANG` / `CLANGXX` / `LLD` | LLVM/Clang compiler & LLD linker (falls back `clang-19` → `clang`) | All builds |
+| `JAVA_HOME` | JDK 17/21 home directory (falls back to `javac` on `PATH`) | All builds |
+| `ANDROID_SDK_ROOT` / `ANDROID_HOME` | Android SDK root (`platforms/android-36/android.jar` & `build-tools/*/lib/d8.jar`) | Full cross-build / DEX |
+| `ANDROID_NDK_HOME` / `NDK_SYSROOT` | Android NDK r27+ root or direct `sysroot` path | Cross-compiling `.so` / `guard` |
+| `ANDROID_ANNOTATION_JAR` | `androidx.annotation:annotation-jvm` JAR (falls back to `$GRADLE_USER_HOME` cache) | Building `classes.dex` |
+
+---
+
+## 2. Host Fast Test Gate (No Android SDK/NDK Required)
+
+These commands mirror [`.github/workflows/ci.yml`](../../.github/workflows/ci.yml) verbatim:
+
+```sh
+# 1. Bilingual docs 1:1 mirror & relative link check
+python3 tools/verify_docs.py
+
+# 2. Boot Guard C host suite (39 root-enforced anti-tamper/symlink/replay fixtures)
+sudo -E python3 boot-guard/build_c.py --host-only
+
+# 3. Boot-chain shell syntax, zero-awk check & 16 lifecycle mock tests
+for s in boot-chain/module/*.sh; do sh -n "$s"; done
+! grep -q 'awk ' boot-chain/module/service.sh
+sudo -E python3 boot-chain/scripts/test_mock.py
+
+# 4. Native loader host tests (Binder router, dynamic ART ELF64, Companion IPC prod & bypass)
+sudo -E python3 production-adapter/rebuild-loader.py --host-only
+
+# 5. Manager 3-layer status protocol (89 checks) & RootClient (14 fixtures)
+python3 manager-integration/test-manager-protocol.py --host-only
+
+# 6. Strict JSON backup validator (25 fixtures)
+python3 backup-migration/build.py --host-only
+
+# 7. Native policy & transport fixtures
+bash native/run-tests.sh
+python3 transport-redesign/run.py
+```
+
+To test the dynamic ART resolver offline against an extracted `libart.so` binary:
+```sh
+clang -std=c11 -Wall -Wextra -Werror -DJNINativeInterface=JNINativeInterface_ \
+  -I"$JAVA_HOME/include" -I"$JAVA_HOME/include/linux" \
+  production-adapter/repaired-loader/test-art-backend.c -o /tmp/test-art-backend
+/tmp/test-art-backend /path/to/libart.so 0 0
+```
+
+---
+
+## 3. Full Dual-ABI Unified Module Build (`IFW-Enhance-Universal-SDK32-36-v0.8.zip`)
+
+With `ANDROID_SDK_ROOT`, `ANDROID_NDK_HOME` (or `NDK_SYSROOT`), and `ANDROID_ANNOTATION_JAR` configured:
+
+```sh
+sudo -E python3 packaging/build_universal_module.py --build-all
+```
+
+This executes end-to-end:
+1. Builds & tests `boot-guard` (`arm64-v8a` & `x86_64`, API 26 PIE, `-z max-page-size=16384`);
+2. Builds & verifies `production-adapter` (`arm64-v8a` & `x86_64`, API 32 `.so`, `-z max-page-size=16384 -z relro -z now`) and `business-dex` (`--min-api 32`, `ServerProxy` contracts, `TestLoader`);
+3. Asserts byte-for-byte `classes.dex` identity across ABI builds;
+4. Writes deterministic ZIP (verified LF endings, zero `awk`, embedded SHA-256) to:
+   - `dist/IFW-Enhance-Universal-SDK32-36-v0.8.zip`
+   - `dist/manifest.json`
+   - `dist/SHA256SUMS`
+
+---
+
+## 4. Pre-Commit Hygiene & Documentation Rules
+
+- `.gitignore` blocks all build outputs (`dist/`, `build/`, `c-evidence*/`, `LATEST*.json`) and sensitive files (`*.jks`, `*.p12`, `*.keystore`, `*.key`, `*password*`, `sensitive-*/`, `TigerInTheWall_backup_*.json`).
+- Keep `docs/zh/` and `docs/en/` mirrored 1:1 and verify `python3 tools/verify_docs.py` exits `0`.
+- Never commit decompiled third-party smali, test keystores, or personal device serial numbers.
