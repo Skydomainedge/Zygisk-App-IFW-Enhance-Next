@@ -11,6 +11,7 @@
 **简体中文** · [English](./README_EN.md)
 
 [![CI Gate](https://github.com/Skydomainedge/Zygisk-App-IFW-Enhance-Next/actions/workflows/ci-gate.yml/badge.svg)](https://github.com/Skydomainedge/Zygisk-App-IFW-Enhance-Next/actions/workflows/ci-gate.yml)
+[![Nightly](https://img.shields.io/github/v/release/Skydomainedge/Zygisk-App-IFW-Enhance-Next?include_prereleases&label=Nightly&color=f59e0b)](https://github.com/Skydomainedge/Zygisk-App-IFW-Enhance-Next/releases/tag/nightly)
 [![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](./LICENSE)
 [![Zygisk](https://img.shields.io/badge/Zygisk-API%20v2%20%C2%B7%20Single--ZIP-6366f1.svg)](#architecture)
 [![Android](https://img.shields.io/badge/Android-API%2032%E2%80%9336%20%2864--bit%29-3ddc84.svg)](#compatibility-status)
