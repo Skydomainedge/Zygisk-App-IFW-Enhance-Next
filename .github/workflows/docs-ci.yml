@@ -21,3 +21,6 @@ jobs:
 
       - name: Verify synchronized Module + App co-release pairing invariants
         run: python3 tools/test_paired_release.py
+
+      - name: Verify frontend architecture & lifecycle contract invariants
+        run: python3 tools/test_frontend_contract.py

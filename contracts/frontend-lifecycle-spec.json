@@ -1,0 +1,166 @@
+{
+  "schema": 1,
+  "target_platform": {
+    "min_sdk": 32,
+    "target_sdk": 36,
+    "ui_stack": "Kotlin + Jetpack Compose + Material 3",
+    "edge_to_edge_required": true,
+    "predictive_back_required": true
+  },
+  "performance_budgets": {
+    "main_thread_io_ms": 0,
+    "main_thread_su_exec_allowed": false,
+    "frame_budget_60hz_ms": 16.67,
+    "frame_budget_120hz_ms": 8.33,
+    "cold_start_ttid_ms": 500,
+    "search_debounce_ms": 140,
+    "package_broadcast_debounce_ms": 500,
+    "status_refresh_coalesce_ms": 500,
+    "icon_decode_max_parallelism": 4
+  },
+  "concurrency_tiers": {
+    "R1_frame_sync": {
+      "dispatcher": "Main.immediate",
+      "max_duration_ms": 4,
+      "allowed_operations": [
+        "touch_ripple_and_spring_animation",
+        "text_input_echo",
+        "in_memory_draft_rule_toggle",
+        "single_flight_submit_lock"
+      ],
+      "forbidden_operations": [
+        "disk_io",
+        "shared_preferences_commit",
+        "su_process_spawn",
+        "package_manager_bulk_query",
+        "bitmap_icon_decode",
+        "json_backup_parse"
+      ]
+    },
+    "R2_reactive_live": {
+      "dispatcher": "IO_and_Default",
+      "collection_lifecycle": "Lifecycle.State.STARTED",
+      "layer3_pms_handshake_timeout_ms": 1500,
+      "layer12_root_probe_timeout_ms": 4000,
+      "resume_staleness_ttl_ms": 15000,
+      "write_gate_cache_ttl_ms": 0,
+      "background_polling_allowed": false
+    },
+    "A1_cancellable_async": {
+      "dispatcher": "IO_or_Default",
+      "cancellable": true,
+      "operations": {
+        "installed_app_intent_scan": {
+          "timeout_ms": 15000,
+          "cache_invalidation": "package_broadcast_or_manual_refresh"
+        },
+        "rule_search_and_filter": {
+          "dispatcher": "Default",
+          "strategy": "collectLatest_with_debounce"
+        },
+        "saf_backup_decode_preview": {
+          "max_bytes": 8388608,
+          "max_entries": 20000,
+          "timeout_ms": 10000,
+          "direct_apply_without_preview_allowed": false
+        },
+        "audit_log_page_load": {
+          "page_size": 100,
+          "timeout_ms": 5000
+        }
+      }
+    },
+    "A2_atomic_transaction": {
+      "scope": "ApplicationScoped_Serialized_Mutex",
+      "phase1_preflight_cancellable": true,
+      "phase2_commit_non_cancellable": true,
+      "single_root_cmd_timeout_ms": 5000,
+      "full_ifw_transaction_timeout_ms": 15000,
+      "require_live_write_gate_before_commit": true,
+      "require_deterministic_sorted_xml": true,
+      "require_post_apply_pms_and_count_verify": true
+    }
+  },
+  "state_machines": {
+    "diagnostic_states": [
+      "Initial",
+      "Probing",
+      "Verified",
+      "Degraded",
+      "Error"
+    ],
+    "apply_transaction_states": [
+      "Idle",
+      "PreviewingDiff",
+      "CheckingWriteGate",
+      "ApplyingAtomic",
+      "VerifyingPostApply",
+      "Succeeded",
+      "BlockedByGuard",
+      "Failed"
+    ],
+    "preserve_previous_snapshot_during_refresh": true,
+    "single_boolean_status_collapse_allowed": false,
+    "one_shot_effects_channel_type": "BufferedChannel"
+  },
+  "decoupling_rules": {
+    "layer_order_top_to_bottom": [
+      "ui_design_system",
+      "feature_ui_and_viewmodels",
+      "domain_usecases_and_ports",
+      "core_protocol_and_adapters",
+      "shared_contracts"
+    ],
+    "ui_forbidden_imports": [
+      "zygisk-module",
+      "java.lang.ProcessBuilder",
+      "managerintegration.RootClient",
+      "managerintegration.Safety",
+      "managerintegration.IfwRulesBridge",
+      "android.widget.Toast"
+    ],
+    "core_protocol_forbidden_ui_dependencies": [
+      "androidx.compose",
+      "android.app.AlertDialog",
+      "android.widget.Toast"
+    ],
+    "require_process_death_draft_survival": true,
+    "require_uninstalled_rule_retention": true
+  },
+  "visual_and_stability_tokens": {
+    "dynamic_color_enabled": true,
+    "safety_semantic_colors_locked_against_monet_drift": true,
+    "wcag_min_text_contrast": 4.5,
+    "wcag_min_non_text_contrast": 3.0,
+    "spacing_grid_dp": 4,
+    "corner_radius_dp": {
+      "card_primary": 22,
+      "card_secondary": 16,
+      "control": 12
+    },
+    "motion_ms": {
+      "micro_feedback": 120,
+      "state_transition": 240,
+      "sheet_and_route": 280
+    },
+    "respect_reduced_motion_and_animator_scale": true,
+    "tabular_figures_required_for": [
+      "version_labels",
+      "guard_generation",
+      "rule_counts",
+      "sha256_digests",
+      "timestamps"
+    ],
+    "min_font_scale_tested": 2.0,
+    "min_width_dp_tested": 360,
+    "zero_layout_shift_on_refresh": true,
+    "color_only_status_encoding_allowed": false
+  },
+  "version_pairing_guard": {
+    "contract_source": "contracts/release-train.json",
+    "module_id": "intent_startup_observer",
+    "guard_protocol_version": 1,
+    "protocol_mismatch_action": "BLOCK_WRITES_WITH_GUIDED_UPDATE",
+    "train_version_mismatch_action": "NON_BLOCKING_PAIRING_BANNER"
+  }
+}
